@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install package with optional figure dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[figures]"
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Verify CLI entrypoints (tex-only & figdemo)
+        run: |
+          lz-md2pdf examples/sample_engineering.md --tema hormigon --tex-only --out /tmp/sample_md.tex
+          lz-typ2tex examples/sample_notes.typ --tema hidraulica --out /tmp/sample_typ.tex
+          lz-figdemo --tema hormigon --out /tmp/demo_fig
+          test -s /tmp/sample_md.tex
+          test -s /tmp/sample_typ.tex
+          test -s /tmp/demo_fig.pdf
+          test -s /tmp/demo_fig.png

@@ -1,0 +1,66 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lanzadera-tex"
+version = "1.0.0"
+description = "Deterministic Markdown/Typst-to-LaTeX PDF publishing engine, 10pt Latin Modern engineering stylesheet, and CAD-grayscale Matplotlib theme."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+authors = [
+    { name = "Hugo Ortuño Andrés" },
+]
+keywords = [
+    "latex",
+    "typst",
+    "markdown",
+    "pdf",
+    "engineering",
+    "civil-engineering",
+    "matplotlib",
+    "tectonic",
+    "academic-publishing",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Education",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Text Processing :: Markup :: LaTeX",
+    "Topic :: Scientific/Engineering",
+]
+dependencies = []
+
+[project.optional-dependencies]
+figures = [
+    "matplotlib>=3.7",
+    "numpy>=1.24",
+    "pillow>=10.0",
+]
+dev = [
+    "pytest>=8.0",
+    "matplotlib>=3.7",
+    "numpy>=1.24",
+    "pillow>=10.0",
+]
+
+[project.scripts]
+lz-md2pdf = "lanzadera_tex.md_to_latex:main"
+lz-typ2tex = "lanzadera_tex.typst_to_latex:main"
+lz-figdemo = "lanzadera_tex.fig_style:main"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+lanzadera_tex = ["styles/*.sty"]

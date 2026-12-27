@@ -1,0 +1,40 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[tema=hormigon]{lanzadera_style}
+
+\begin{document}
+\pagenumbering{roman}
+\hacerportada
+  {Lanzadera--Schuller 10\,pt Editorial Standard}
+  {Typography, black-bordered engineering tables, and vector CAD figures}
+  {Civil \& Structural Engineering}
+  {lanzadera-tex}
+  {Validation Showcase $\cdot$ v1.0.0}
+
+\tableofcontents
+\listoftables
+\newpage
+\pagenumbering{arabic}
+
+\section{Cracked Membrane Mechanics}
+\lzdiap{Reference: Direct LaTeX showcase using \texttt{lanzadera\_style.sty}}
+
+\begin{lzcaja}[Physical principle]
+Unifies 10\,pt Latin Modern typography with print-safe black-bordered tables and technical grayscale figures.
+\end{lzcaja}
+
+\begin{teorema}[Minimum Strut Compression]
+For a cracked panel with $\sigma_{c1d} = 0$:
+\begin{equation}
+  -\sigma_{c2d} = |\tau_{xyd}|(\tan\theta + \cot\theta) = \frac{2|\tau_{xyd}|}{\sin(2\theta)} \ge 2|\tau_{xyd}|,
+\end{equation}
+attaining its minimum uniquely at $\theta = 45^\circ$.
+\end{teorema}
+
+\begin{lanzaderatable}[h]{Core specification summary (\texttt{hormigon} theme).}{@{}lXX@{}}
+\lzheadrow \textbf{Element} & \textbf{Specification} & \textbf{Verification} \\
+\midrule
+Body text & Latin Modern 10\,pt, A4, stretch 1.06 & Active \texttt{microtype} \\
+\lzzebra Tables & Black borders 1.1\,pt / 0.7\,pt / 0.35\,pt & Subtle header tint (\texttt{\#E6E8EA}) \\
+Figures & Vector PDF/SVG in Computer Modern & 100\,\% legible in B\&W print \\
+\end{lanzaderatable}
+\end{document}

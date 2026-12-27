@@ -1,0 +1,240 @@
+% ============================================================================
+% lanzadera_style.sty — Estándar Editorial Único "Lanzadera-Schuller 10pt"
+% Base textual: Frederic P. Schuller (Latin Modern 10pt, A4, microtype, amsthm)
+% Tablas: bordes SIEMPRE negros (#000000) + relleno gris-sinestésico sutil
+% Figuras: compatibles con fig_style.py y estilos TikZ en escala de grises
+% Compatible con pdfLaTeX, XeLaTeX, LuaLaTeX y Tectonic
+% ============================================================================
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{lanzadera_style}[2026/12/27 v1.0.0 Estandar Editorial Lanzadera-Schuller 10pt]
+
+\RequirePackage{kvoptions}
+\RequirePackage{iftex}
+\RequirePackage{pdftexcmds}
+
+\SetupKeyvalOptions{family=lanz,prefix=lanz@}
+\DeclareStringOption[neutro]{tema}
+\DeclareBoolOption[true]{cabecera}
+\DeclareBoolOption[true]{tikz}
+\ProcessKeyvalOptions*
+
+% ---- Motor, codificación y tipografía Latin Modern 10pt --------------------
+\ifPDFTeX
+  \RequirePackage[utf8]{inputenc}
+  \RequirePackage[T1]{fontenc}
+  \RequirePackage{lmodern}
+  \RequirePackage[protrusion=true,expansion=true]{microtype}
+\else
+  \RequirePackage{lmodern}
+  \RequirePackage{fontspec}
+  \RequirePackage[protrusion=true]{microtype}
+\fi
+
+\RequirePackage[spanish,es-tabla,es-noshorthands,es-lcroman]{babel}
+\unaccentedoperators
+\RequirePackage[a4paper,left=2.4cm,right=2.4cm,top=2.5cm,bottom=2.4cm,headheight=20pt,headsep=0.6cm,footskip=1.0cm]{geometry}
+\RequirePackage{needspace}
+\RequirePackage{setspace}
+\setstretch{1.06}
+\setlength{\parskip}{3pt}
+\setlength{\parindent}{0pt}
+
+% ---- Paquetes matemáticos, gráficos, tablas y enlaces ----------------------
+\RequirePackage{amsmath,amssymb,amsthm,mathtools,cancel}
+\RequirePackage{graphicx,booktabs,tabularx,array,colortbl,longtable,multirow}
+\RequirePackage[table]{xcolor}
+\RequirePackage{fancyhdr,titlesec,enumitem}
+\RequirePackage[font=small,labelfont=bf,labelsep=period,justification=justified]{caption}
+\RequirePackage[most]{tcolorbox}
+\RequirePackage[hidelinks,unicode]{hyperref}
+
+\setlist{nosep,topsep=3pt,itemsep=2pt,leftmargin=1.5em}
+
+% ---- Paleta sinestésica sutil por disciplina (12+1 temas) ------------------
+\definecolor{lzBlack}{HTML}{000000}
+\definecolor{lzInk}{HTML}{111111}
+\definecolor{lzGreyDark}{HTML}{4D4D4D}
+\definecolor{lzGreyMid}{HTML}{8A8A8A}
+\definecolor{lzGreyLight}{HTML}{EEEEEE}
+\definecolor{lzZebra}{HTML}{F7F7F7}
+
+\newcommand{\lanz@settheme}[3]{%
+  \definecolor{lzAccent}{HTML}{#1}%
+  \definecolor{lzHeadBg}{HTML}{#2}%
+  \definecolor{lzSoftBg}{HTML}{#3}%
+}
+\lanz@settheme{404040}{E8E8E8}{F7F7F7} % neutro por defecto
+
+\newcommand{\lanz@checktheme}[4]{%
+  \ifnum\pdf@strcmp{\lanz@tema}{#1}=0 \lanz@settheme{#2}{#3}{#4}\fi
+}
+\lanz@checktheme{hormigon}{525960}{E6E8EA}{F6F7F8}
+\lanz@checktheme{geotecnia}{66584E}{EDEAE7}{F8F7F5}
+\lanz@checktheme{hidraulica}{445C6E}{E5EBEF}{F5F7F9}
+\lanz@checktheme{puertos}{334457}{E3E7EC}{F4F6F8}
+\lanz@checktheme{ambiental}{495E53}{E6ECE9}{F5F8F6}
+\lanz@checktheme{acero}{485260}{E6E8EC}{F6F7F8}
+\lanz@checktheme{transporte}{5C574E}{EAE8E4}{F7F6F4}
+\lanz@checktheme{urbanismo}{6B534D}{EEE9E7}{F8F6F5}
+\lanz@checktheme{proyectos}{614950}{ECE7E9}{F8F6F6}
+\lanz@checktheme{fisica}{454D61}{E6E8EE}{F6F7F9}
+\lanz@checktheme{humanidades}{574F5C}{EAE8EC}{F7F6F8}
+\lanz@checktheme{ciruela}{574F5C}{EAE8EC}{F7F6F8}
+\lanz@checktheme{neutro}{404040}{E8E8E8}{F7F7F7}
+
+% ---- Jerarquía de títulos sobria tipo Schuller (sin fondos de color) -------
+\titleformat{\section}{\large\bfseries\color{lzInk}}{\thesection}{0.7em}{}
+\titlespacing*{\section}{0pt}{1.35em}{0.45em}
+\titleformat{\subsection}{\normalsize\bfseries\color{lzInk}}{\thesubsection}{0.6em}{}
+\titlespacing*{\subsection}{0pt}{0.95em}{0.3em}
+\titleformat{\subsubsection}{\normalsize\bfseries\itshape\color{lzGreyDark}}{\thesubsubsection}{0.5em}{}
+\titlespacing*{\subsubsection}{0pt}{0.75em}{0.2em}
+
+% Referencia discreta de diapositivas / fuentes bajo subsección (evita huérfanas)
+\newcommand{\lzdiap}[1]{%
+  \nopagebreak\vspace{-0.2em}{\fontsize{8.5}{10}\selectfont\itshape\color{lzGreyDark}#1}\par\nopagebreak\vspace{0.25em}\@afterheading%
+}
+
+% ---- Cabecera discreta opcional y pie estilo Schuller (– 1 –) --------------
+\newcommand{\lzShortTitle}{}
+\newcommand{\setshorttitle}[1]{\renewcommand{\lzShortTitle}{#1}}
+\newcommand{\lzEmblema}{}
+\newcommand{\setemblema}[1]{\renewcommand{\lzEmblema}{#1}}
+
+\pagestyle{fancy}
+\fancyhf{}
+\iflanz@cabecera
+  \fancyhead[L]{\fontsize{8}{9.5}\selectfont\itshape\color{lzGreyDark}\lzShortTitle}
+  \fancyhead[R]{\fontsize{8}{9.5}\selectfont\color{lzGreyDark}\nouppercase{\leftmark}}
+  \renewcommand{\headrulewidth}{0.4pt}
+  \renewcommand{\headrule}{\hbox to\headwidth{\color{lzBlack}\leaders\hrule height \headrulewidth\hfill}}
+\else
+  \renewcommand{\headrulewidth}{0pt}
+\fi
+\fancyfoot[C]{\fontsize{9}{11}\selectfont \textendash\;\thepage\;\textendash}
+\renewcommand{\footrulewidth}{0pt}
+
+\fancypagestyle{plain}{%
+  \fancyhf{}%
+  \renewcommand{\headrulewidth}{0pt}%
+  \fancyfoot[C]{\fontsize{9}{11}\selectfont \textendash\;\thepage\;\textendash}%
+}
+
+% ---- Tablas técnicas: bordes SIEMPRE negros (#000000) + gris-sinestésico ---
+\setlength{\heavyrulewidth}{1.1pt}
+\setlength{\lightrulewidth}{0.7pt}
+\setlength{\cmidrulewidth}{0.35pt}
+\setlength{\aboverulesep}{0pt}
+\setlength{\belowrulesep}{0pt}
+\setlength{\extrarowheight}{2.2pt}
+\arrayrulecolor{lzBlack}
+\renewcommand{\arraystretch}{1.20}
+
+\newcommand{\lzheadrow}{\rowcolor{lzHeadBg}}
+\newcommand{\lzzebra}{\rowcolor{lzSoftBg}}
+\newcommand{\lzmid}{\midrule[0.35pt]}
+
+\newenvironment{lanzaderatable}[3][htbp]{%
+  \table[#1]
+  \centering
+  \caption{#2}
+  \small
+  \tabularx{\linewidth}{#3}
+  \toprule
+}{%
+  \bottomrule
+  \endtabularx
+  \endtable
+}
+
+% ---- Entornos axiomáticos amsthm limpios (estilo Schuller + ingeniería) ----
+\newtheoremstyle{lzplain}{7pt}{7pt}{\normalfont}{}{\bfseries}{.}{0.6em}{}
+\theoremstyle{lzplain}
+\newtheorem{definicion}{Definición}[section]
+\newtheorem{teorema}[definicion]{Teorema}
+\newtheorem{proposicion}[definicion]{Proposición}
+\newtheorem{corolario}[definicion]{Corolario}
+\newtheorem{observacion}[definicion]{Observación}
+\newtheorem{ejemplo}[definicion]{Ejemplo}
+\newtheorem{criterio}[definicion]{Criterio normativo}
+\newtheorem{metodo}[definicion]{Método general}
+\newtheorem{notaexamen}[definicion]{Nota de examen}
+\newenvironment{demostracion}{\begin{proof}[Demostración]}{\end{proof}}
+
+% ---- Caja minimalista opcional (sin barras sólidas de color) ---------------
+\newtcolorbox{lzcaja}[1][]{
+  enhanced, breakable,
+  colback=lzSoftBg, colframe=lzSoftBg,
+  boxrule=0pt, arc=0pt, outer arc=0pt,
+  borderline west={1.3pt}{0pt}{lzAccent},
+  left=8pt, right=8pt, top=5pt, bottom=5pt,
+  before skip=7pt, after skip=7pt,
+  title={#1}, coltitle=lzInk, fonttitle=\bfseries,
+  attach title to upper={\par\vspace{2pt}}
+}
+
+\newtcolorbox{lzcajanegra}[1][]{
+  enhanced, breakable,
+  colback=lzZebra, colframe=lzZebra,
+  boxrule=0pt, arc=0pt, outer arc=0pt,
+  borderline west={1.3pt}{0pt}{lzBlack},
+  left=8pt, right=8pt, top=5pt, bottom=5pt,
+  before skip=7pt, after skip=7pt,
+  title={#1}, coltitle=lzInk, fonttitle=\bfseries,
+  attach title to upper={\par\vspace{2pt}}
+}
+
+% ---- Estilos TikZ en escala de grises técnica (coherentes con fig_style.py) -
+\iflanz@tikz
+  \RequirePackage{tikz}
+  \usetikzlibrary{arrows.meta,patterns,calc,babel}
+  \tikzset{
+    lzline/.style={draw=lzInk, line width=0.9pt},
+    lzthick/.style={draw=lzInk, line width=1.4pt},
+    lzaux/.style={draw=lzGreyMid, line width=0.55pt, dashed},
+    lzdim/.style={draw=lzGreyDark, line width=0.6pt, {Stealth[length=4pt]}-{Stealth[length=4pt]}},
+    lzaccent/.style={draw=lzAccent, line width=1.15pt},
+    lzcrack/.style={draw=lzAccent, line width=0.95pt, densely dashed},
+    lzsteel/.style={draw=lzInk, line width=1.25pt},
+    lzconcrete/.style={draw=lzInk, line width=0.9pt, fill=lzGreyLight},
+    lzsoil/.style={draw=lzInk, line width=0.8pt, fill=lzSoftBg, pattern=north east lines, pattern color=lzGreyMid},
+  }
+\fi
+
+% ---- Portada unificada sobria (Schuller + Ingeniería) ----------------------
+% Uso: \hacerportada{Título}{Subtítulo}{Disciplina / Asignatura}{Autor}{Metadatos / Fecha}
+\newcommand{\hacerportada}[5]{%
+  \begin{titlepage}
+    \thispagestyle{empty}
+    \iflanz@tikz
+      \ifdefempty{\lzEmblema}{}{%
+        \begin{tikzpicture}[remember picture, overlay]
+          \node[opacity=0.07, anchor=north east] at ([xshift=-2.2cm,yshift=-2.2cm]current page.north east)
+            {\includegraphics[width=5.2cm]{\lzEmblema}};
+        \end{tikzpicture}%
+      }%
+    \fi
+    \vspace*{2.2cm}
+    {\fontsize{9.5}{12}\selectfont\scshape\color{lzGreyDark}#3\par}
+    \vspace{0.35cm}
+    {\fontsize{17}{21.5}\selectfont\bfseries\color{lzInk}#1\par}
+    \vspace{0.25cm}
+    {\fontsize{11}{14.5}\selectfont\color{lzGreyDark}#2\par}
+    \vspace{0.55cm}
+    {\color{lzBlack}\rule{\linewidth}{1.0pt}}\par
+    \vspace{-0.22cm}
+    {\color{lzAccent}\rule{0.24\linewidth}{2.2pt}}\par
+    \vfill
+    \begin{tabular}{@{}p{3.2cm}p{12.2cm}@{}}
+      \toprule
+      \textbf{Autor} & #4 \\
+      \midrule[0.35pt]
+      \textbf{Referencia} & #5 \\
+      \midrule[0.35pt]
+      \textbf{Estándar} & Lanzadera--Schuller 10\,pt (Latin Modern $\cdot$ tema \texttt{\lanz@tema}) \\
+      \bottomrule
+    \end{tabular}
+    \vspace*{1.0cm}
+  \end{titlepage}
+  \setshorttitle{#1}
+}
