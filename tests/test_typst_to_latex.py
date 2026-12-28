@@ -81,6 +81,31 @@ class TestTypstToLatex(unittest.TestCase):
             self.assertIn(r"\section{Intro}", doc)
             self.assertIn(r"$\alpha + \beta$", doc)
 
+    def test_typst_citations_and_si_option(self):
+        out = convert_inline("Ver ecuación de Manning (@chow_1959) y contacto test@example.com.")
+        self.assertIn(r"\cite{chow_1959}", out)
+        self.assertIn("test@example.com", out)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = pathlib.Path(tmp) / "ch1.typ"
+            p.write_text("= Canal\n\nReferencia @chow_1959.\n", encoding="utf-8")
+            doc = build_document_tex(
+                tema="hidraulica",
+                titulo="Hidráulica",
+                subtitulo="Notas",
+                disciplina="Ingeniería Civil",
+                referencia="v1.2",
+                short_title="Hidráulica",
+                chapter_typ_paths=[p],
+                bibliography="references.bib",
+                bib_style="unsrt",
+                si=True,
+            )
+            self.assertIn(r"\usepackage[tema=hidraulica,idioma=es,si=true]{lanzadera_style}", doc)
+            self.assertIn(r"\cite{chow_1959}", doc)
+            self.assertIn(r"\bibliographystyle{unsrt}", doc)
+            self.assertIn(r"\bibliography{references}", doc)
+
 
 if __name__ == "__main__":
     unittest.main()

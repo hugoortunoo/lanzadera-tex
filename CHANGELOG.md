@@ -2,6 +2,15 @@
 
 All notable changes to `lanzadera-tex` will be documented in this file.
 
+## [1.2.0] - 2026-12-28
+
+### Added
+- **BibTeX Citation Support (`#2`):** `[@key]` / `[@k1; @k2]` in Markdown (`lz-md2pdf`) and `@key` in Typst (`lz-typ2tex`), YAML `bibliography:` / `bib_style:` support, `--bib` / `--bib-style` CLI flags, and automatic BibTeX pass in `compile_tex()`.
+- **Localized SI Units (`#3`):** optional `si=true` (`--si`) mode in `lanzadera_style.sty` loading `siunitx` with automatic decimal localization (`es` comma, `en` dot) and `siunitx` v2/v3-compatible `\lzsi` & `\lznum` helpers.
+- **Citation QA Linter Rule (`LZ009`):** `lz-check` validates `.bib` file existence and flags undefined citation keys before compilation.
+- **Live `--watch` Mode:** zero-dependency polling watcher (`lanzadera_tex.watcher`) integrated into `lz-md2pdf --watch` and `lz-typ2tex --watch`.
+- **Integrations Guide:** added `docs/INTEGRATIONS.md` covering GitHub Actions, Git `pre-commit` hooks, and coding-agent (`lz-check --json`) automation.
+
 ## [1.1.0] - 2026-12-28
 
 ### Added

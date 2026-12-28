@@ -69,6 +69,28 @@ class TestQaCheck(unittest.TestCase):
             self.assertIn("LZ004", codes)
             self.assertIn("LZ001", codes)
 
+    def test_bib_and_undefined_citation_rules_lz009(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bib = pathlib.Path(tmp) / "refs.bib"
+            bib.write_text("@book{known2020,\n  author={A},\n  title={B},\n  year={2020}\n}\n", encoding="utf-8")
+
+            md_ok = pathlib.Path(tmp) / "ok.md"
+            md_ok.write_text("---\nbibliography: refs.bib\n---\n\nSee [@known2020].\n", encoding="utf-8")
+            self.assertEqual(check_file(md_ok), [])
+
+            md_bad = pathlib.Path(tmp) / "bad_cite.md"
+            md_bad.write_text("---\nbibliography: refs.bib\n---\n\nSee [@missing_key].\n", encoding="utf-8")
+            codes = {i.code for i in check_file(md_bad)}
+            self.assertIn("LZ009", codes)
+
+            tex_bad = pathlib.Path(tmp) / "bad_bib.tex"
+            tex_bad.write_text(
+                "\\documentclass{article}\n\\begin{document}\n\\cite{unknown_key}\n\\bibliography{refs}\n\\end{document}\n",
+                encoding="utf-8",
+            )
+            tex_codes = {i.code for i in check_file(tex_bad)}
+            self.assertIn("LZ009", tex_codes)
+
 
 if __name__ == "__main__":
     unittest.main()

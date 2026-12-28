@@ -105,6 +105,24 @@ class TestMdToLatex(unittest.TestCase):
         self.assertIn(r"Engineering \& Applied Sciences", tex)
         self.assertNotIn("Engineering & Applied Sciences", tex)
 
+    def test_citations_and_siunitx_frontmatter(self):
+        md = (
+            "---\n"
+            "title: Concrete Shear\n"
+            "tema: hormigon\n"
+            "idioma: en\n"
+            "si: true\n"
+            "bibliography: refs.bib\n"
+            "bib_style: plain\n"
+            "---\n\n"
+            "According to MCFT [@vecchio_1986; @en_1992], check $f_{ck} = \\lzsi{30}{\\mega\\pascal}$.\n"
+        )
+        tex = build_markdown_tex(md)
+        self.assertIn(r"\usepackage[tema=hormigon,idioma=en,si=true]{lanzadera_style}", tex)
+        self.assertIn(r"\cite{vecchio_1986,en_1992}", tex)
+        self.assertIn(r"\bibliographystyle{plain}", tex)
+        self.assertIn(r"\bibliography{refs}", tex)
+
 
 if __name__ == "__main__":
     unittest.main()

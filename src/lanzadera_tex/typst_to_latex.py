@@ -17,6 +17,7 @@ import sys
 import tempfile
 
 from .md_to_latex import VALID_LANGS, VALID_THEMES, compile_tex, detect_latex_engine
+from .watcher import watch_and_run
 
 GREEK_AND_SYMS: dict[str, str] = {
     "alpha": r"\alpha", "beta": r"\beta", "gamma": r"\gamma", "delta": r"\delta",
@@ -439,6 +440,17 @@ def convert_inline(text: str, in_table: bool = False) -> str:
 
     c = re.sub(r'#link\(\s*"([^"]+)"\s*\)\[([^\]]+)\]', _save_typ_link, c)
 
+    # Convert Typst citations @key (avoiding email addresses and internal @@TOK@@ markers)
+    cite_tokens: list[str] = []
+
+    def _save_typ_cite(m: re.Match[str]) -> str:
+        key = m.group(1)
+        tok = f"@@CITE{len(cite_tokens)}@@"
+        cite_tokens.append(rf"\cite{{{key}}}")
+        return tok
+
+    c = re.sub(r"(?<![A-Za-z0-9_.%+-@])@([A-Za-z][A-Za-z0-9_:-]*)(?!@)", _save_typ_cite, c)
+
     while "#res[" in c:
         idx = c.find("#res[")
         end = find_matching(c, idx + 4, "[", "]")
@@ -462,6 +474,8 @@ def convert_inline(text: str, in_table: bool = False) -> str:
         c = c.replace(f"@@MBLK{idx}@@", m_ltx)
     for idx, lnk_ltx in enumerate(link_tokens):
         c = c.replace(f"@@LNK{idx}@@", lnk_ltx)
+    for idx, cite_ltx in enumerate(cite_tokens):
+        c = c.replace(f"@@CITE{idx}@@", cite_ltx)
     return c
 
 
@@ -877,6 +891,9 @@ def build_document_tex(
     figs_prefix: str = "figs/",
     emblema: str | None = None,
     mostrar_indices: bool = True,
+    bibliography: str | None = None,
+    bib_style: str = "unsrt",
+    si: bool = False,
 ) -> str:
     """Assemble one or more ``.typ`` chapter files into a complete standalone ``.tex`` document."""
     if tema not in VALID_THEMES:
@@ -906,14 +923,21 @@ def build_document_tex(
         + ("\n".join(toc_lines) + "\n\\newpage\n\\pagenumbering{arabic}\n" if mostrar_indices else "\\pagenumbering{arabic}\n")
     )
 
+    bib_block = ""
+    if bibliography:
+        bib_stem = pathlib.Path(bibliography).stem
+        bib_block = f"\n\\bibliographystyle{{{bib_style}}}\n\\bibliography{{{bib_stem}}}\n"
+
+    si_opt = ",si=true" if si else ""
     return (
         "\\documentclass[10pt,a4paper]{article}\n"
-        f"\\usepackage[tema={tema},idioma={idioma}]{{lanzadera_style}}\n\n"
+        f"\\usepackage[tema={tema},idioma={idioma}{si_opt}]{{lanzadera_style}}\n\n"
         f"{emblema_line}"
         "\\begin{document}\n"
         f"{toc_block}\n"
         + "\n\n\\clearpage\n\n".join(bodies)
-        + "\n\\end{document}\n"
+        + f"\n{bib_block}"
+        + "\\end{document}\n"
     )
 
 
@@ -930,9 +954,13 @@ def main() -> None:
     ap.add_argument("--short-title", default=None, help="Running header short title")
     ap.add_argument("--figs-prefix", default="figs/", help="Relative path prefix for figures")
     ap.add_argument("--emblema", default=None, help="Optional watermark image path for cover page")
+    ap.add_argument("--bib", default=None, help="Optional BibTeX .bib file path")
+    ap.add_argument("--bib-style", default="unsrt", help="BibTeX style (default: unsrt)")
+    ap.add_argument("--si", action="store_true", help="Enable localized siunitx package (si=true)")
     ap.add_argument("--sin-indices", action="store_true", help="Omit table of contents / figures / tables")
     ap.add_argument("--out", default=None, help="Output .tex path (or .pdf when --compile is set)")
     ap.add_argument("--compile", action="store_true", help="Also compile the generated LaTeX to PDF")
+    ap.add_argument("--watch", action="store_true", help="Rebuild automatically whenever input files change")
     args = ap.parse_args()
 
     paths = [pathlib.Path(p).resolve() for p in args.inputs]
@@ -940,35 +968,51 @@ def main() -> None:
         if not p.exists():
             sys.exit(f"ERROR: File not found: {p}")
 
-    short_title = args.short_title or (args.titulo if len(args.titulo) <= 42 else args.titulo[:39].rsplit(" ", 1)[0] + "...")
-    tex_doc = build_document_tex(
-        tema=args.tema,
-        titulo=args.titulo,
-        subtitulo=args.subtitulo,
-        disciplina=args.disciplina,
-        referencia=args.referencia,
-        short_title=short_title,
-        chapter_typ_paths=paths,
-        autor=args.autor,
-        idioma=args.idioma,
-        figs_prefix=args.figs_prefix,
-        emblema=args.emblema,
-        mostrar_indices=not args.sin_indices,
-    )
+    bib_file = None
+    if args.bib:
+        bp = pathlib.Path(args.bib)
+        bib_file = bp.resolve() if bp.is_absolute() else (paths[0].parent / bp).resolve()
 
-    if args.compile:
-        out_pdf = pathlib.Path(args.out).resolve() if args.out else paths[0].with_suffix(".pdf")
-        engine = detect_latex_engine()
-        with tempfile.TemporaryDirectory(prefix="lz_typ2pdf_") as tmp:
-            tex_file = pathlib.Path(tmp) / "documento.tex"
-            tex_file.write_text(tex_doc, encoding="utf-8")
-            compile_tex(tex_file, out_pdf, engine, asset_dir=paths[0].parent)
-        print(f"[OK] PDF compiled with {pathlib.Path(engine).name}: {out_pdf}")
+    short_title = args.short_title or (args.titulo if len(args.titulo) <= 42 else args.titulo[:39].rsplit(" ", 1)[0] + "...")
+
+    def _build_once() -> None:
+        tex_doc = build_document_tex(
+            tema=args.tema,
+            titulo=args.titulo,
+            subtitulo=args.subtitulo,
+            disciplina=args.disciplina,
+            referencia=args.referencia,
+            short_title=short_title,
+            chapter_typ_paths=paths,
+            autor=args.autor,
+            idioma=args.idioma,
+            figs_prefix=args.figs_prefix,
+            emblema=args.emblema,
+            mostrar_indices=not args.sin_indices,
+            bibliography=bib_file.name if bib_file else None,
+            bib_style=args.bib_style,
+            si=args.si,
+        )
+
+        if args.compile:
+            out_pdf = pathlib.Path(args.out).resolve() if args.out else paths[0].with_suffix(".pdf")
+            engine = detect_latex_engine()
+            with tempfile.TemporaryDirectory(prefix="lz_typ2pdf_") as tmp:
+                tex_file = pathlib.Path(tmp) / "documento.tex"
+                tex_file.write_text(tex_doc, encoding="utf-8")
+                compile_tex(tex_file, out_pdf, engine, asset_dir=paths[0].parent, bib_path=bib_file)
+            print(f"[OK] PDF compiled with {pathlib.Path(engine).name}: {out_pdf}")
+        else:
+            out_tex = pathlib.Path(args.out).resolve() if args.out else paths[0].with_suffix(".tex")
+            out_tex.parent.mkdir(parents=True, exist_ok=True)
+            out_tex.write_text(tex_doc, encoding="utf-8")
+            print(f"[OK] LaTeX written: {out_tex}")
+
+    if args.watch:
+        watch_list = paths + ([bib_file] if bib_file else [])
+        watch_and_run(watch_list, _build_once)
     else:
-        out_tex = pathlib.Path(args.out).resolve() if args.out else paths[0].with_suffix(".tex")
-        out_tex.parent.mkdir(parents=True, exist_ok=True)
-        out_tex.write_text(tex_doc, encoding="utf-8")
-        print(f"[OK] LaTeX written: {out_tex}")
+        _build_once()
 
 
 if __name__ == "__main__":

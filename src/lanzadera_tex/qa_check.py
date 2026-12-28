@@ -11,6 +11,7 @@ Catches common publishing failures before compilation:
 - LZ006: Unescaped '&' in LaTeX cover/title commands outside tables/math
 - LZ007: Unclosed YAML frontmatter block in Markdown
 - LZ008: Raw Unicode math/Greek characters in .tex that Latin Modern text mode silently drops
+- LZ009: Missing .bib file or undefined BibTeX citation keys
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from .md_to_latex import SIGNOS
+from .md_to_latex import SIGNOS, parse_frontmatter
 
 
 @dataclass
@@ -38,6 +39,12 @@ def _strip_inline_code(line: str) -> str:
     return re.sub(r"`[^`]*`", "", line)
 
 
+def parse_bib_keys(bib_path: Path) -> set[str]:
+    """Extract all BibTeX entry citation keys from a ``.bib`` file."""
+    text = bib_path.read_text(encoding="utf-8", errors="replace")
+    return set(re.findall(r"@\w+\s*\{\s*([^,\s]+)\s*,", text))
+
+
 def check_markdown(path: Path) -> list[Issue]:
     issues: list[Issue] = []
     text = path.read_text(encoding="utf-8", errors="replace")
@@ -46,6 +53,7 @@ def check_markdown(path: Path) -> list[Issue]:
 
     # LZ007: Frontmatter check
     start_line = 0
+    meta: dict[str, str] = {}
     if lines and lines[0].strip() == "---":
         closed = False
         for idx in range(1, min(len(lines), 60)):
@@ -55,6 +63,18 @@ def check_markdown(path: Path) -> list[Issue]:
                 break
         if not closed:
             issues.append(Issue(rel, 1, "LZ007", "ERROR", "Unclosed YAML frontmatter block (missing closing '---')."))
+        else:
+            meta, _ = parse_frontmatter(text)
+
+    # LZ009: Optional bibliography file check
+    bib_keys: set[str] | None = None
+    raw_bib = meta.get("bibliography") or meta.get("bib")
+    if raw_bib:
+        bib_target = (path.parent / raw_bib).resolve()
+        if not bib_target.exists():
+            issues.append(Issue(rel, 1, "LZ009", "WARN", f"Referenced bibliography file not found: '{raw_bib}'."))
+        else:
+            bib_keys = parse_bib_keys(bib_target)
 
     in_code = False
     code_start = 0
@@ -78,7 +98,6 @@ def check_markdown(path: Path) -> list[Issue]:
         if in_code:
             continue
 
-        # Multi-line $$ tracking
         if st.startswith("$$") and st.count("$$") == 1:
             if not in_display_math:
                 in_display_math = True
@@ -92,13 +111,11 @@ def check_markdown(path: Path) -> list[Issue]:
                 in_display_math = False
             continue
 
-        # LZ002: Inline $ balance outside code spans and escaped \$
         cleaned = _strip_inline_code(ln).replace(r"\$", "")
         no_dd = cleaned.replace("$$", "")
         if no_dd.count("$") % 2 != 0:
             issues.append(Issue(rel, lineno, "LZ002", "ERROR", "Unbalanced inline math delimiter '$'."))
 
-        # LZ004: Markdown image path existence
         for m_img in re.finditer(r"!\[[^\]]*\]\(([^)]+)\)", ln):
             raw_target = m_img.group(1).strip()
             if raw_target.startswith(("http://", "https://")):
@@ -107,7 +124,13 @@ def check_markdown(path: Path) -> list[Issue]:
             if not target.exists():
                 issues.append(Issue(rel, lineno, "LZ004", "WARN", f"Referenced image not found: '{raw_target}'."))
 
-        # LZ005: Pipe table column consistency
+        # LZ009: Undefined citation keys when .bib is declared
+        if bib_keys is not None:
+            for m_cite in re.finditer(r"\[(@[A-Za-z][A-Za-z0-9_:-]*(?:\s*[;,]\s*@[A-Za-z][A-Za-z0-9_:-]*)*)\]", cleaned):
+                for key in re.findall(r"@([A-Za-z][A-Za-z0-9_:-]*)", m_cite.group(1)):
+                    if key not in bib_keys:
+                        issues.append(Issue(rel, lineno, "LZ009", "WARN", f"Undefined citation key '@{key}' (not in '{raw_bib}')."))
+
         if st.startswith("|") and st.endswith("|"):
             ncols = len([c for c in st.strip("|").split("|")])
             if table_cols is None:
@@ -176,10 +199,11 @@ def check_latex(path: Path) -> list[Issue]:
     env_stack: list[tuple[str, int]] = []
     in_verbatim = False
     unicode_risks = set(SIGNOS.keys())
+    bib_keys: set[str] | None = None
+    cited_keys: list[tuple[int, str]] = []
 
     for idx, ln in enumerate(lines):
         lineno = idx + 1
-        # Strip LaTeX comments (unescaped %)
         code_part = re.split(r"(?<!\\)%", ln, maxsplit=1)[0]
 
         if r"\begin{verbatim}" in code_part:
@@ -196,7 +220,6 @@ def check_latex(path: Path) -> list[Issue]:
         if in_verbatim:
             continue
 
-        # LZ003: \begin{...} / \end{...} matching
         for m_env in re.finditer(r"\\(begin|end)\{([A-Za-z0-9_*]+)\}", code_part):
             kind, name = m_env.group(1), m_env.group(2)
             if kind == "begin":
@@ -218,7 +241,6 @@ def check_latex(path: Path) -> list[Issue]:
                 else:
                     env_stack.pop()
 
-        # LZ004: \includegraphics target existence
         for m_inc in re.finditer(r"\\includegraphics(?:\[[^\]]*\])?\{([^}]+)\}", code_part):
             raw_img = m_inc.group(1).strip()
             candidates = [path.parent / raw_img] + [
@@ -227,11 +249,25 @@ def check_latex(path: Path) -> list[Issue]:
             if not any(c.exists() for c in candidates):
                 issues.append(Issue(rel, lineno, "LZ004", "WARN", f"Referenced LaTeX image not found: '{raw_img}'."))
 
-        # LZ006: Unescaped & in \hacerportada / \title
+        for m_bib in re.finditer(r"\\bibliography\{([^}]+)\}", code_part):
+            bib_keys = set()
+            for part in m_bib.group(1).split(","):
+                name = part.strip()
+                cand = path.parent / (name if name.endswith(".bib") else f"{name}.bib")
+                if not cand.exists():
+                    issues.append(Issue(rel, lineno, "LZ009", "WARN", f"Referenced BibTeX file not found: '{cand.name}'."))
+                else:
+                    bib_keys |= parse_bib_keys(cand)
+
+        for m_cite in re.finditer(r"\\cite[a-z]*(?:\[[^\]]*\])*\{([^}]+)\}", code_part):
+            for k in m_cite.group(1).split(","):
+                k = k.strip()
+                if k:
+                    cited_keys.append((lineno, k))
+
         if re.search(r"\\(?:hacerportada|title)\b", code_part) and re.search(r"(?<!\\)&", code_part):
             issues.append(Issue(rel, lineno, "LZ006", "ERROR", r"Unescaped '&' in title/cover command; use '\&'."))
 
-        # LZ008: Raw Unicode Greek/math glyphs in text outside math
         no_math = re.sub(r"\$\$[\s\S]*?\$\$|\$[^$]*\$", "", code_part)
         bad_chars = sorted({ch for ch in no_math if ch in unicode_risks})
         if bad_chars:
@@ -244,6 +280,11 @@ def check_latex(path: Path) -> list[Issue]:
                     f"Raw Unicode symbols in LaTeX text mode may be dropped by Latin Modern: {' '.join(bad_chars)}.",
                 )
             )
+
+    if bib_keys is not None:
+        for lineno, k in cited_keys:
+            if k not in bib_keys:
+                issues.append(Issue(rel, lineno, "LZ009", "WARN", f"Undefined LaTeX citation key '{k}'."))
 
     for name, open_ln in reversed(env_stack):
         issues.append(Issue(rel, open_ln, "LZ003", "ERROR", rf"Unclosed LaTeX environment \begin{{{name}}}."))

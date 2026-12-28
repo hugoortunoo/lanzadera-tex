@@ -12,14 +12,15 @@
   - Deterministic preflight QA linter (`lz-check`) with JSON output for CI & agent pipelines.
   - Engineering Matplotlib helpers (`annotate_extremum`, `add_reference_band`, `apply_si_axis_formatter`).
   - End-to-end Tectonic PDF compilation in GitHub Actions CI.
+- **v1.2.0:**
+  - BibTeX citation support (`[@key]` in Markdown, `@key` in Typst, `--bib`, `--bib-style`, and automatic BibTeX resolution) + `LZ009` undefined citation / missing `.bib` QA checks (closes `#2`).
+  - Optional localized `siunitx` integration (`si=true` / `--si`) with `\lzsi` and `\lznum` macros compatible with both `siunitx` v2 and v3 (closes `#3`).
+  - Zero-dependency live `--watch` rebuild mode in `lz-md2pdf` and `lz-typ2tex`.
+  - CI, Git hook, and AI-agent integration guide ([docs/INTEGRATIONS.md](INTEGRATIONS.md)).
 
 ## Planned
 
-- **v1.2.0 — Citations, SI Units & Watch Mode**
-  - BibTeX / BibLaTeX bibliography integration (`[@key]` in Markdown and `@key` in Typst).
-  - Optional `siunitx` integration for automated SI unit formatting and decimal-comma localization.
-  - Live file-watcher CLI (`lz-md2pdf --watch`) for rapid engineering report editing.
-- **v1.3.0 — Civil & Structural Engineering Diagram Library**
+- **v1.3.0 — Civil & Structural Engineering Diagram Library (`#4`)**
   - Reusable TikZ & Matplotlib primitives for bending moment / shear force diagrams, Mohr's circle, reinforced-concrete cross-sections, and hydraulic specific-energy curves.
 - **v1.4.0 — Distribution & Ecosystem**
   - Automated PyPI Trusted Publishing workflow + CTAN submission check for `lanzadera_style.sty`.
