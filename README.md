@@ -4,6 +4,8 @@
 
 `lanzadera-tex` provides a zero-LLM, fully reproducible technical publishing pipeline designed for engineering reports, structural/hydraulics calculations, and STEM lecture notes.
 
+![Sample two-panel CAD-grayscale engineering figure generated with lanzadera-tex](docs/demo_fig.png)
+
 ## Features
 
 - **`lanzadera_style.sty` (LaTeX2e package):**

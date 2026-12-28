@@ -5,7 +5,7 @@ Thank you for your interest in contributing to `lanzadera-tex`!
 ## Development Setup
 
 ```bash
-git clone https://github.com/<your-username>/lanzadera-tex.git
+git clone https://github.com/hugoortunoo/lanzadera-tex.git
 cd lanzadera-tex
 python -m venv .venv
 # Activate your virtualenv, then:

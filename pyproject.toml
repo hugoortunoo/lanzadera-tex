@@ -51,6 +51,12 @@ dev = [
     "pillow>=10.0",
 ]
 
+[project.urls]
+Homepage = "https://github.com/hugoortunoo/lanzadera-tex"
+Repository = "https://github.com/hugoortunoo/lanzadera-tex"
+Issues = "https://github.com/hugoortunoo/lanzadera-tex/issues"
+Changelog = "https://github.com/hugoortunoo/lanzadera-tex/blob/main/CHANGELOG.md"
+
 [project.scripts]
 lz-md2pdf = "lanzadera_tex.md_to_latex:main"
 lz-typ2tex = "lanzadera_tex.typst_to_latex:main"
