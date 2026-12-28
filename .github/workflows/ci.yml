@@ -80,12 +80,12 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           "$HOME/.local/bin/tectonic" --version
 
-      - name: Compile Markdown, Typst, and LaTeX examples to PDF
+      - name: Compile Markdown, Typst, and LaTeX examples to PDF (with BibTeX & siunitx)
         run: |
           mkdir -p build_pdfs
           lz-figdemo --tema hormigon --out build_pdfs/demo_fig
           lz-md2pdf examples/sample_engineering.md --out build_pdfs/sample_engineering.pdf
-          lz-typ2tex examples/sample_notes.typ --tema hidraulica --titulo "Hidráulica de canales abiertos" --compile --out build_pdfs/sample_notes.pdf
+          lz-typ2tex examples/sample_notes.typ --tema hidraulica --bib examples/references.bib --si --titulo "Hidráulica de canales abiertos" --compile --out build_pdfs/sample_notes.pdf
           python -c "from pathlib import Path; from lanzadera_tex.md_to_latex import compile_tex, detect_latex_engine; compile_tex(Path('examples/sample_latex.tex').resolve(), Path('build_pdfs/sample_latex.pdf').resolve(), detect_latex_engine())"
           ls -lh build_pdfs/
 

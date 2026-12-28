@@ -3,11 +3,12 @@
 % Base textual: Frederic P. Schuller (Latin Modern 10pt, A4, microtype, amsthm)
 % Tablas: bordes SIEMPRE negros (#000000) + relleno gris-sinestésico sutil
 % Figuras: compatibles con fig_style.py y estilos TikZ en escala de grises
-% Opciones: tema=<disciplina>, idioma=es|en, cabecera=true|false, tikz=true|false
+% Opciones: tema=<disciplina>, idioma=es|en, cabecera=true|false,
+%           tikz=true|false, si=true|false (siunitx localizado)
 % Compatible con pdfLaTeX, XeLaTeX, LuaLaTeX y Tectonic
 % ============================================================================
 \NeedsTeXFormat{LaTeX2e}
-\ProvidesPackage{lanzadera_style}[2026/12/28 v1.1.0 Estandar Editorial Lanzadera-Schuller 10pt]
+\ProvidesPackage{lanzadera_style}[2026/12/28 v1.2.0 Estandar Editorial Lanzadera-Schuller 10pt]
 
 \RequirePackage{kvoptions}
 \RequirePackage{iftex}
@@ -18,6 +19,7 @@
 \DeclareStringOption[es]{idioma}
 \DeclareBoolOption[true]{cabecera}
 \DeclareBoolOption[true]{tikz}
+\DeclareBoolOption[false]{si}
 \ProcessKeyvalOptions*
 
 % ---- Motor, codificación y tipografía Latin Modern 10pt --------------------
@@ -58,6 +60,22 @@
 \RequirePackage[font=small,labelfont=bf,labelsep=period,justification=justified]{caption}
 \RequirePackage[most]{tcolorbox}
 \RequirePackage[hidelinks,unicode]{hyperref}
+
+% ---- Soporte opcional de unidades SI (siunitx v2/v3 localizado) ------------
+\iflanz@si
+  \RequirePackage{siunitx}
+  \iflanz@english
+    \sisetup{output-decimal-marker={.},per-mode=symbol,detect-all}
+  \else
+    \sisetup{output-decimal-marker={,},per-mode=symbol,detect-all}
+  \fi
+  \@ifundefined{qty}{%
+    \newcommand{\lzsi}[2]{\SI{#1}{#2}}%
+  }{%
+    \newcommand{\lzsi}[2]{\qty{#1}{#2}}%
+  }
+  \newcommand{\lznum}[1]{\num{#1}}
+\fi
 
 \setlist{nosep,topsep=3pt,itemsep=2pt,leftmargin=1.5em}
 

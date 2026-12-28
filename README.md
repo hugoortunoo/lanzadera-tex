@@ -14,9 +14,9 @@
 
 | Command | Module | Purpose |
 |---|---|---|
-| `lz-md2pdf` | `lanzadera_tex.md_to_latex` | Compiles Markdown (YAML frontmatter, math, Unicode Greek/operators, images, links, GitHub alerts, nested lists, auto `tabularx`/`xltabular`) to LaTeX/PDF |
-| `lz-typ2tex` | `lanzadera_tex.typst_to_latex` | Transpiles Typst chapters (math, `mat`, `vec`, `cases`, `frac`, tables, figures, `#link`, `#image`, callouts, nested lists) to LaTeX/PDF |
-| `lz-check` | `lanzadera_tex.qa_check` | Deterministic preflight QA linter (`LZ001`–`LZ008`) for `.md`, `.typ`, and `.tex` files with `--json` and `--strict` CI modes |
+| `lz-md2pdf` | `lanzadera_tex.md_to_latex` | Compiles Markdown (YAML frontmatter, BibTeX `[@key]`, `siunitx`, math, Unicode Greek/operators, images, links, GitHub alerts, nested lists, auto `tabularx`/`xltabular`, `--watch`) to LaTeX/PDF |
+| `lz-typ2tex` | `lanzadera_tex.typst_to_latex` | Transpiles Typst chapters (math, `mat`, `vec`, `cases`, `frac`, BibTeX `@key`, `siunitx`, tables, figures, `#link`, `#image`, callouts, nested lists, `--watch`) to LaTeX/PDF |
+| `lz-check` | `lanzadera_tex.qa_check` | Deterministic preflight QA linter (`LZ001`–`LZ009`) for `.md`, `.typ`, and `.tex` files (including `.bib` key validation) with `--json` and `--strict` CI modes |
 | `lz-figdemo` | `lanzadera_tex.fig_style` | Technical CAD-grayscale Matplotlib theme, engineering callout/band helpers, SI axis formatters, and lossless PDF/PNG export |
 
 ## Key Features
@@ -26,7 +26,11 @@
   - **Strict black-bordered tables** (`#000000`) with subtle desaturated discipline header shading (`hormigon`, `geotecnia`, `hidraulica`, `puertos`, `ambiental`, `acero`, `transporte`, `urbanismo`, `proyectos`, `fisica`, `humanidades`, `neutro`).
   - Built-in **TikZ engineering styles** (`lzsteel`, `lzconcrete`, `lzsoil`, `lzcrack`, `lzdim`) matched to `fig_style.py`.
 - **Preflight QA Linter (`lz-check`):**
-  - Catches unclosed code fences (`LZ001`), unbalanced `$`/`$$` math (`LZ002`), mismatched `\begin`/`\end` environments (`LZ003`), missing figure files (`LZ004`), inconsistent Markdown table columns (`LZ005`), unescaped `&` in title commands (`LZ006`), unclosed YAML frontmatter (`LZ007`), and raw Unicode glyphs dropped by Latin Modern (`LZ008`).
+  - Catches unclosed code fences (`LZ001`), unbalanced `$`/`$$` math (`LZ002`), mismatched `\begin`/`\end` environments (`LZ003`), missing figure files (`LZ004`), inconsistent Markdown table columns (`LZ005`), unescaped `&` in title commands (`LZ006`), unclosed YAML frontmatter (`LZ007`), raw Unicode glyphs dropped by Latin Modern (`LZ008`), and missing `.bib` files or undefined BibTeX citation keys (`LZ009`).
+- **BibTeX Citations, SI Units & Live Watch:**
+  - Use `[@key]` / `[@k1; @k2]` in Markdown or `@key` in Typst with `--bib references.bib` (or `bibliography:` in frontmatter).
+  - Pass `--si` (or `si: true`) for localized `siunitx` decimal formatting (`es` comma / `en` dot) with portable `\lzsi{val}{unit}` and `\lznum{val}` macros.
+  - Pass `--watch` to auto-rebuild PDFs on every save.
 - **Print-Safe CAD-Grayscale Plots (`lanzadera_tex.fig_style`):**
   - Computer Modern rendering, single discipline accent + line-style differentiation for 100% B&W legibility, `annotate_extremum()`, `add_reference_band()`, `apply_si_axis_formatter()`, and raster-to-technical-grayscale conversion.
 
@@ -125,8 +129,9 @@ python -m unittest discover -s tests -v
 lz-check examples --strict
 ```
 
-## Roadmap, Contributing & Security
+## Roadmap, Integrations, Contributing & Security
 
+- CI, Git Hooks & AI Agent Integrations: [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)
 - Roadmap: [docs/ROADMAP.md](docs/ROADMAP.md)
 - Contributing: [CONTRIBUTING.md](CONTRIBUTING.md)
 - Security Policy: [SECURITY.md](SECURITY.md)

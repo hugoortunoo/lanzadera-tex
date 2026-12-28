@@ -2,11 +2,12 @@
 """
 md_to_latex.py — Deterministic Markdown-to-LaTeX/PDF publishing compiler.
 
-Supports YAML frontmatter, headings (H1-H4), inline/display math, Unicode Greek
+Supports YAML frontmatter, BibTeX citations ([@key] / [@k1; @k2]), optional
+localized siunitx (si=true), headings (H1-H4), inline/display math, Unicode Greek
 and math operators, hyperlinks, figure images with optional width hints,
 GitHub-style engineering callout alerts (> [!NOTE], > [!WARNING], ...),
-nested lists, automatic tabularx/xltabular pagination, and bilingual (es/en)
-``lanzadera_style.sty`` compilation via Tectonic / pdfLaTeX / XeLaTeX / LuaLaTeX.
+nested lists, automatic tabularx/xltabular pagination, live --watch rebuilds,
+and bilingual (es/en) ``lanzadera_style.sty`` compilation via Tectonic / pdfLaTeX / XeLaTeX / LuaLaTeX.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ import tempfile
 from pathlib import Path
 
 from . import get_style_path
+from .watcher import watch_and_run
 
 VALID_THEMES = {
     "hormigon", "geotecnia", "hidraulica", "puertos", "ambiental",
@@ -122,12 +124,12 @@ def _escape_url(url: str) -> str:
 
 
 def escape_tex_text(s: str) -> str:
-    """Escape plain text for LaTeX while preserving math, code, links, and Unicode symbols."""
+    """Escape plain text for LaTeX while preserving math, code, citations, links, and Unicode symbols."""
     return "".join(SIGNOS.get(c, c) for c in _escapar(s))
 
 
 def _escapar(s: str) -> str:
-    """Escape plain text while protecting math ($...$, $$...$$), code (`...`), and Markdown links."""
+    """Escape plain text while protecting math, inline code, BibTeX citations, and Markdown links."""
     aparte: list[str] = []
 
     def apartar(m: re.Match[str]) -> str:
@@ -153,6 +155,16 @@ def _escapar(s: str) -> str:
         return f"\x00{len(aparte) - 1}\x00"
 
     t = re.sub(r"\$\$[\s\S]*?\$\$|\$[^$\n]+?\$|`[^`\n]+?`", apartar, s)
+
+    # Protect Pandoc/Markdown citations [@key] or [@key1; @key2] before escaping underscores.
+    def _save_cite(m: re.Match[str]) -> str:
+        keys = re.findall(r"@([A-Za-z][A-Za-z0-9_:-]*)", m.group(1))
+        if not keys:
+            return m.group(0)
+        aparte.append(r"\cite{" + ",".join(keys) + "}")
+        return f"\x00{len(aparte) - 1}\x00"
+
+    t = re.sub(r"\[(@[A-Za-z][A-Za-z0-9_:-]*(?:\s*[;,]\s*@[A-Za-z][A-Za-z0-9_:-]*)*)\]", _save_cite, t)
 
     # Protect Markdown hyperlinks [label](url) before escaping special characters.
     def _save_link(m: re.Match[str]) -> str:
@@ -310,7 +322,6 @@ def markdown_to_tex_body(md_text: str, idioma: str = "es") -> str:
                 i = fin + 1
                 continue
 
-        # Standalone Markdown image: ![Caption](path/to/fig.pdf)
         m_img = re.fullmatch(r"!\[([^\]]*)\]\(([^)]+)\)", stripped)
         if m_img:
             close_lists()
@@ -423,6 +434,9 @@ def build_markdown_tex(
     referencia: str | None = None,
     idioma: str | None = None,
     sin_portada: bool | None = None,
+    bibliography: str | None = None,
+    bib_style: str | None = None,
+    si: bool | None = None,
 ) -> str:
     """Wrap a Markdown document (with optional YAML frontmatter) into a complete ``.tex`` source."""
     meta, clean_md = parse_frontmatter(md_text)
@@ -460,7 +474,15 @@ def build_markdown_tex(
     else:
         eff_sin_portada = sin_portada
 
-    # Escape raw & in frontmatter strings unless already escaped as \&
+    if si is None:
+        fm_si = (meta.get("si") or meta.get("siunitx") or "false").lower()
+        eff_si = fm_si in {"true", "1", "yes"}
+    else:
+        eff_si = si
+
+    eff_bib = bibliography or meta.get("bibliography") or meta.get("bib") or None
+    eff_bib_style = bib_style or meta.get("bib_style") or meta.get("bibstyle") or "unsrt"
+
     def _safe_meta(val: str) -> str:
         return re.sub(r"(?<!\\)&", r"\\&", val)
 
@@ -473,19 +495,32 @@ def build_markdown_tex(
         "\\tableofcontents\n\\newpage\n\\pagenumbering{arabic}\n"
     )
 
+    bib_block = ""
+    if eff_bib:
+        bib_stem = Path(eff_bib).stem
+        bib_block = f"\n\\bibliographystyle{{{eff_bib_style}}}\n\\bibliography{{{bib_stem}}}\n"
+
+    si_opt = ",si=true" if eff_si else ""
     return (
         "\\documentclass[10pt,a4paper]{article}\n"
-        f"\\usepackage[tema={eff_tema},idioma={eff_idioma}]{{lanzadera_style}}\n"
+        f"\\usepackage[tema={eff_tema},idioma={eff_idioma}{si_opt}]{{lanzadera_style}}\n"
         "\\usepackage{xltabular,float}\n\n"
         "\\begin{document}\n"
         f"{portada_block}\n"
         f"{body}\n"
+        f"{bib_block}"
         "\\end{document}\n"
     )
 
 
-def compile_tex(tex_path: Path, out_pdf: Path, engine: str, asset_dir: Path | None = None) -> None:
-    """Compile a ``.tex`` file with the selected LaTeX engine and copy the PDF to ``out_pdf``."""
+def compile_tex(
+    tex_path: Path,
+    out_pdf: Path,
+    engine: str,
+    asset_dir: Path | None = None,
+    bib_path: Path | None = None,
+) -> None:
+    """Compile a ``.tex`` file with the selected LaTeX engine (including BibTeX when present)."""
     work_dir = tex_path.parent
     sty_src = get_style_path()
     sty_dst = work_dir / "lanzadera_style.sty"
@@ -497,10 +532,15 @@ def compile_tex(tex_path: Path, out_pdf: Path, engine: str, asset_dir: Path | No
             dst = work_dir / item.name
             if dst.exists():
                 continue
-            if item.is_dir() and item.name not in {".git", "__pycache__", ".venv"}:
+            if item.is_dir() and item.name not in {".git", "__pycache__", ".venv", "output"}:
                 shutil.copytree(item, dst)
-            elif item.is_file() and item.suffix.lower() in {".pdf", ".png", ".jpg", ".jpeg", ".eps", ".svg"}:
+            elif item.is_file() and item.suffix.lower() in {".pdf", ".png", ".jpg", ".jpeg", ".eps", ".svg", ".bib"}:
                 shutil.copy2(item, dst)
+
+    if bib_path and bib_path.exists():
+        dst_bib = work_dir / bib_path.name
+        if not dst_bib.exists() or dst_bib.resolve() != bib_path.resolve():
+            shutil.copy2(bib_path, dst_bib)
 
     if Path(engine).stem.lower() == "tectonic":
         cmd = [engine, "-X", "compile", str(tex_path.name)]
@@ -511,8 +551,14 @@ def compile_tex(tex_path: Path, out_pdf: Path, engine: str, asset_dir: Path | No
         if perdidos:
             print(f"[WARN] Missing font glyphs omitted in PDF: {' '.join(perdidos)}", file=sys.stderr)
     else:
-        for _ in range(2):
-            cmd = [engine, "-interaction=nonstopmode", "-halt-on-error", str(tex_path.name)]
+        has_bib = bool(bib_path) or (r"\bibliography{" in tex_path.read_text(encoding="utf-8", errors="ignore"))
+        cmd = [engine, "-interaction=nonstopmode", "-halt-on-error", str(tex_path.name)]
+        res = subprocess.run(cmd, cwd=work_dir, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if res.returncode != 0:
+            raise RuntimeError(f"{engine} compilation failed:\n{res.stdout[-2000:]}\n{res.stderr}")
+        if has_bib and shutil.which("bibtex"):
+            subprocess.run(["bibtex", tex_path.stem], cwd=work_dir, capture_output=True, text=True)
+        for _ in range(2 if has_bib else 1):
             res = subprocess.run(cmd, cwd=work_dir, capture_output=True, text=True, encoding="utf-8", errors="replace")
             if res.returncode != 0:
                 raise RuntimeError(f"{engine} compilation failed:\n{res.stdout[-2000:]}\n{res.stderr}")
@@ -534,51 +580,73 @@ def main() -> None:
     ap.add_argument("--disciplina", default=None, help="Cover page discipline label")
     ap.add_argument("--autor", default=None, help="Cover page author")
     ap.add_argument("--referencia", default=None, help="Cover page reference")
+    ap.add_argument("--bib", default=None, help="BibTeX .bib file path (overrides frontmatter)")
+    ap.add_argument("--bib-style", default=None, help="BibTeX style (default: unsrt)")
+    ap.add_argument("--si", action="store_true", default=None, help="Enable localized siunitx package (si=true)")
     ap.add_argument("--sin-portada", action="store_true", default=None, help="Omit cover page and table of contents")
     ap.add_argument("--out", default=None, help="Output PDF (or .tex with --tex-only) path")
     ap.add_argument("--save-tex", default=None, help="Also save the generated .tex source to this path")
     ap.add_argument("--tex-only", action="store_true", help="Emit .tex without invoking a LaTeX engine")
+    ap.add_argument("--watch", action="store_true", help="Rebuild automatically whenever input files change")
     args = ap.parse_args()
 
     in_path = Path(args.input_md).resolve()
     if not in_path.exists():
         sys.exit(f"ERROR: File not found: {in_path}")
 
-    md_text = in_path.read_text(encoding="utf-8")
-    meta, _ = parse_frontmatter(md_text)
-    fallback_title = meta.get("titulo") or meta.get("title") or in_path.stem.replace("_", " ")
-    tex_doc = build_markdown_tex(
-        md_text=md_text,
-        titulo=args.titulo or fallback_title,
-        tema=args.tema,
-        subtitulo=args.subtitulo,
-        disciplina=args.disciplina,
-        autor=args.autor,
-        referencia=args.referencia,
-        idioma=args.idioma,
-        sin_portada=args.sin_portada,
-    )
+    def _resolve_bib(meta: dict[str, str]) -> Path | None:
+        raw_bib = args.bib or meta.get("bibliography") or meta.get("bib")
+        if not raw_bib:
+            return None
+        p = Path(raw_bib)
+        return p.resolve() if p.is_absolute() else (in_path.parent / p).resolve()
 
-    if args.tex_only:
-        out_tex = Path(args.out).resolve() if args.out else in_path.with_suffix(".tex")
-        out_tex.parent.mkdir(parents=True, exist_ok=True)
-        out_tex.write_text(tex_doc, encoding="utf-8")
-        print(f"[OK] LaTeX written: {out_tex}")
-        return
+    def _build_once() -> None:
+        md_text = in_path.read_text(encoding="utf-8")
+        meta, _ = parse_frontmatter(md_text)
+        bib_file = _resolve_bib(meta)
+        fallback_title = meta.get("titulo") or meta.get("title") or in_path.stem.replace("_", " ")
+        tex_doc = build_markdown_tex(
+            md_text=md_text,
+            titulo=args.titulo or fallback_title,
+            tema=args.tema,
+            subtitulo=args.subtitulo,
+            disciplina=args.disciplina,
+            autor=args.autor,
+            referencia=args.referencia,
+            idioma=args.idioma,
+            sin_portada=args.sin_portada,
+            bibliography=bib_file.name if bib_file else None,
+            bib_style=args.bib_style,
+            si=args.si,
+        )
 
-    out_pdf = Path(args.out).resolve() if args.out else in_path.with_suffix(".pdf")
-    engine = detect_latex_engine()
+        if args.tex_only:
+            out_tex = Path(args.out).resolve() if args.out else in_path.with_suffix(".tex")
+            out_tex.parent.mkdir(parents=True, exist_ok=True)
+            out_tex.write_text(tex_doc, encoding="utf-8")
+            print(f"[OK] LaTeX written: {out_tex}")
+            return
 
-    with tempfile.TemporaryDirectory(prefix="lz_md2pdf_") as tmp:
-        tex_file = Path(tmp) / "documento.tex"
-        tex_file.write_text(tex_doc, encoding="utf-8")
-        if args.save_tex:
-            save_path = Path(args.save_tex).resolve()
-            save_path.parent.mkdir(parents=True, exist_ok=True)
-            save_path.write_text(tex_doc, encoding="utf-8")
-        compile_tex(tex_file, out_pdf, engine, asset_dir=in_path.parent)
+        out_pdf = Path(args.out).resolve() if args.out else in_path.with_suffix(".pdf")
+        engine = detect_latex_engine()
+        with tempfile.TemporaryDirectory(prefix="lz_md2pdf_") as tmp:
+            tex_file = Path(tmp) / "documento.tex"
+            tex_file.write_text(tex_doc, encoding="utf-8")
+            if args.save_tex:
+                save_path = Path(args.save_tex).resolve()
+                save_path.parent.mkdir(parents=True, exist_ok=True)
+                save_path.write_text(tex_doc, encoding="utf-8")
+            compile_tex(tex_file, out_pdf, engine, asset_dir=in_path.parent, bib_path=bib_file)
+        print(f"[OK] PDF compiled with {Path(engine).name}: {out_pdf}")
 
-    print(f"[OK] PDF compiled with {Path(engine).name}: {out_pdf}")
+    if args.watch:
+        meta0, _ = parse_frontmatter(in_path.read_text(encoding="utf-8"))
+        bib0 = _resolve_bib(meta0)
+        watch_list = [in_path] + ([bib0] if bib0 else [])
+        watch_and_run(watch_list, _build_once)
+    else:
+        _build_once()
 
 
 if __name__ == "__main__":
