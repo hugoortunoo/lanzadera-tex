@@ -2,11 +2,21 @@
 
 All notable changes to `lanzadera-tex` will be documented in this file.
 
+## [1.1.0] - 2026-12-28
+
+### Added
+- **Bilingual stylesheet (`idioma=es|en`):** `lanzadera_style.sty` now supports both Spanish and English `babel`, theorem environments (`theorem`/`teorema`, `definition`/`definicion`, `criterion`/`criterio`, `method`/`metodo`, `examnote`/`notaexamen`), and cover labels, plus a framed `lzcode` code block environment.
+- **Preflight QA Linter (`lz-check`):** deterministic linter (`lanzadera_tex.qa_check`) checking 8 rules (`LZ001`–`LZ008`) across `.md`, `.typ`, and `.tex` files with `--json` and `--strict` CI modes.
+- **Markdown Engine Upgrades (`lz-md2pdf`):** YAML frontmatter metadata parsing, hyperlinks (`[text](url)`), figure images with optional width hints (`![caption|0.8](path)`), GitHub-style engineering alerts (`> [!NOTE]`, `> [!TIP]`, `> [!IMPORTANT]`, `> [!WARNING]`, `> [!CAUTION]`), H4 (`\paragraph`), nested lists, framed `lzcode` blocks, and `--idioma` / `--lang`.
+- **Typst Transpiler Upgrades (`lz-typ2tex`):** `mat()` (with `delim` support), `vec()`, `cases()`, `cancel()`, `floor()`/`ceil()`, `#link()`, `#image()`, fenced code blocks, and `--idioma` / `--lang`.
+- **Matplotlib Engineering Helpers (`fig_style.py`):** `annotate_extremum()`, `add_reference_band()`, and `apply_si_axis_formatter()`.
+- **CI & Community Governance:** upgraded CI to GitHub Actions v7 (zero Node 20 deprecation warnings), added Ruff linting, `python -m build` packaging check, end-to-end Linux Tectonic PDF compilation job with artifact upload, issue/PR templates, `SECURITY.md`, `CODE_OF_CONDUCT.md`, and `docs/ROADMAP.md`.
+
+### Fixed
+- Fixed `\lzmid` trailing `\relax` in `lanzadera_style.sty` that caused `Misplaced \noalign` before `\lzzebra` under Tectonic/XeLaTeX.
+- Increased `headheight` from `19pt` to `20pt` to eliminate `fancyhdr` warnings.
+
 ## [1.0.0] - 2026-12-27
 
 ### Added
-- Packaged `lanzadera_style.sty` (Latin Modern 10 pt editorial stylesheet with 12 desaturated discipline themes, black-bordered tables, `amsthm` environments, and TikZ engineering styles).
-- Added deterministic Markdown → LaTeX/PDF compiler (`lz-md2pdf`) with Unicode math/Greek symbol conversion, Spanish `babel` compatibility, and automatic `tabularx`/`xltabular` switching.
-- Added deterministic Typst → LaTeX/PDF transpiler (`lz-typ2tex`) with balanced math/fraction/sub-superscript conversion, table pagination, nested lists, and callout boxes.
-- Added Matplotlib CAD-grayscale vector figure theme (`lanzadera_tex.fig_style` + `lz-figdemo`) and technical-grayscale raster converter.
-- Added automated unit test suite and GitHub Actions CI workflow.
+- Packaged `lanzadera_style.sty`, `lz-md2pdf`, `lz-typ2tex`, `lz-figdemo`, unit tests, and initial GitHub Actions CI.

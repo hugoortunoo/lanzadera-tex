@@ -3,10 +3,11 @@
 % Base textual: Frederic P. Schuller (Latin Modern 10pt, A4, microtype, amsthm)
 % Tablas: bordes SIEMPRE negros (#000000) + relleno gris-sinestésico sutil
 % Figuras: compatibles con fig_style.py y estilos TikZ en escala de grises
+% Opciones: tema=<disciplina>, idioma=es|en, cabecera=true|false, tikz=true|false
 % Compatible con pdfLaTeX, XeLaTeX, LuaLaTeX y Tectonic
 % ============================================================================
 \NeedsTeXFormat{LaTeX2e}
-\ProvidesPackage{lanzadera_style}[2026/12/27 v1.0.0 Estandar Editorial Lanzadera-Schuller 10pt]
+\ProvidesPackage{lanzadera_style}[2026/12/28 v1.1.0 Estandar Editorial Lanzadera-Schuller 10pt]
 
 \RequirePackage{kvoptions}
 \RequirePackage{iftex}
@@ -14,6 +15,7 @@
 
 \SetupKeyvalOptions{family=lanz,prefix=lanz@}
 \DeclareStringOption[neutro]{tema}
+\DeclareStringOption[es]{idioma}
 \DeclareBoolOption[true]{cabecera}
 \DeclareBoolOption[true]{tikz}
 \ProcessKeyvalOptions*
@@ -30,8 +32,17 @@
   \RequirePackage[protrusion=true]{microtype}
 \fi
 
-\RequirePackage[spanish,es-tabla,es-noshorthands,es-lcroman]{babel}
-\unaccentedoperators
+% ---- Idioma (es por defecto; en soportado para documentos internacionales) --
+\newif\iflanz@english
+\ifnum\pdf@strcmp{\lanz@idioma}{en}=0
+  \lanz@englishtrue
+  \RequirePackage[english]{babel}
+\else
+  \lanz@englishfalse
+  \RequirePackage[spanish,es-tabla,es-noshorthands,es-lcroman]{babel}
+  \unaccentedoperators
+\fi
+
 \RequirePackage[a4paper,left=2.4cm,right=2.4cm,top=2.5cm,bottom=2.4cm,headheight=20pt,headsep=0.6cm,footskip=1.0cm]{geometry}
 \RequirePackage{needspace}
 \RequirePackage{setspace}
@@ -147,21 +158,53 @@
   \endtable
 }
 
-% ---- Entornos axiomáticos amsthm limpios (estilo Schuller + ingeniería) ----
+% ---- Entornos axiomáticos amsthm limpios (bilingüe ES / EN) ----------------
 \newtheoremstyle{lzplain}{7pt}{7pt}{\normalfont}{}{\bfseries}{.}{0.6em}{}
 \theoremstyle{lzplain}
-\newtheorem{definicion}{Definición}[section]
-\newtheorem{teorema}[definicion]{Teorema}
-\newtheorem{proposicion}[definicion]{Proposición}
-\newtheorem{corolario}[definicion]{Corolario}
-\newtheorem{observacion}[definicion]{Observación}
-\newtheorem{ejemplo}[definicion]{Ejemplo}
-\newtheorem{criterio}[definicion]{Criterio normativo}
-\newtheorem{metodo}[definicion]{Método general}
-\newtheorem{notaexamen}[definicion]{Nota de examen}
-\newenvironment{demostracion}{\begin{proof}[Demostración]}{\end{proof}}
+\iflanz@english
+  \newtheorem{definicion}{Definition}[section]
+  \newtheorem{teorema}[definicion]{Theorem}
+  \newtheorem{proposicion}[definicion]{Proposition}
+  \newtheorem{corolario}[definicion]{Corollary}
+  \newtheorem{observacion}[definicion]{Remark}
+  \newtheorem{ejemplo}[definicion]{Example}
+  \newtheorem{criterio}[definicion]{Design Criterion}
+  \newtheorem{metodo}[definicion]{General Method}
+  \newtheorem{notaexamen}[definicion]{Exam Note}
+  \newenvironment{demostracion}{\begin{proof}[Proof]}{\end{proof}}
+  \newcommand{\lanz@lblAuthor}{Author}
+  \newcommand{\lanz@lblRef}{Reference}
+  \newcommand{\lanz@lblStd}{Standard}
+  \newcommand{\lanz@lblTheme}{theme}
+\else
+  \newtheorem{definicion}{Definición}[section]
+  \newtheorem{teorema}[definicion]{Teorema}
+  \newtheorem{proposicion}[definicion]{Proposición}
+  \newtheorem{corolario}[definicion]{Corolario}
+  \newtheorem{observacion}[definicion]{Observación}
+  \newtheorem{ejemplo}[definicion]{Ejemplo}
+  \newtheorem{criterio}[definicion]{Criterio normativo}
+  \newtheorem{metodo}[definicion]{Método general}
+  \newtheorem{notaexamen}[definicion]{Nota de examen}
+  \newenvironment{demostracion}{\begin{proof}[Demostración]}{\end{proof}}
+  \newcommand{\lanz@lblAuthor}{Autor}
+  \newcommand{\lanz@lblRef}{Referencia}
+  \newcommand{\lanz@lblStd}{Estándar}
+  \newcommand{\lanz@lblTheme}{tema}
+\fi
 
-% ---- Caja minimalista opcional (sin barras sólidas de color) ---------------
+% Alias en inglés para uso nativo en documentos internacionales
+\newenvironment{definition}{\begin{definicion}}{\end{definicion}}
+\newenvironment{theorem}{\begin{teorema}}{\end{teorema}}
+\newenvironment{proposition}{\begin{proposicion}}{\end{proposicion}}
+\newenvironment{corollary}{\begin{corolario}}{\end{corolario}}
+\newenvironment{remark}{\begin{observacion}}{\end{observacion}}
+\newenvironment{example}{\begin{ejemplo}}{\end{ejemplo}}
+\newenvironment{criterion}{\begin{criterio}}{\end{criterio}}
+\newenvironment{method}{\begin{metodo}}{\end{metodo}}
+\newenvironment{examnote}{\begin{notaexamen}}{\end{notaexamen}}
+
+% ---- Cajas minimalistas opcionales (sin barras sólidas de color) -----------
 \newtcolorbox{lzcaja}[1][]{
   enhanced, breakable,
   colback=lzSoftBg, colframe=lzSoftBg,
@@ -181,6 +224,19 @@
   left=8pt, right=8pt, top=5pt, bottom=5pt,
   before skip=7pt, after skip=7pt,
   title={#1}, coltitle=lzInk, fonttitle=\bfseries,
+  attach title to upper={\par\vspace{2pt}}
+}
+
+% ---- Caja técnica de código fuente (compatible con Tectonic / pdfLaTeX) ----
+\newtcolorbox{lzcode}[1][]{
+  enhanced, breakable,
+  colback=lzZebra, colframe=lzGreyLight,
+  boxrule=0.4pt, arc=0pt, outer arc=0pt,
+  borderline west={1.2pt}{0pt}{lzGreyDark},
+  left=7pt, right=7pt, top=4pt, bottom=4pt,
+  before skip=6pt, after skip=6pt,
+  fontupper=\ttfamily\footnotesize,
+  title={#1}, coltitle=lzGreyDark, fonttitle=\footnotesize\bfseries\ttfamily,
   attach title to upper={\par\vspace{2pt}}
 }
 
@@ -227,11 +283,11 @@
     \vfill
     \begin{tabular}{@{}p{3.2cm}p{12.2cm}@{}}
       \toprule
-      \textbf{Autor} & #4 \\
+      \textbf{\lanz@lblAuthor} & #4 \\
       \midrule[0.35pt]
-      \textbf{Referencia} & #5 \\
+      \textbf{\lanz@lblRef} & #5 \\
       \midrule[0.35pt]
-      \textbf{Estándar} & Lanzadera--Schuller 10\,pt (Latin Modern $\cdot$ tema \texttt{\lanz@tema}) \\
+      \textbf{\lanz@lblStd} & Lanzadera--Schuller 10\,pt (Latin Modern $\cdot$ \lanz@lblTheme\ \texttt{\lanz@tema}) \\
       \bottomrule
     \end{tabular}
     \vspace*{1.0cm}
