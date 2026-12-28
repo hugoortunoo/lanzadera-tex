@@ -6,23 +6,50 @@ from lanzadera_tex.md_to_latex import (
     escape_tex_text,
     markdown_to_tex_body,
     md_table_to_latex,
+    parse_frontmatter,
 )
 
 
 class TestMdToLatex(unittest.TestCase):
-    def test_bundled_style_exists(self):
+    def test_bundled_style_exists_and_supports_idioma(self):
         sty = get_style_path()
         self.assertTrue(sty.is_file(), f"Missing bundled style: {sty}")
-        self.assertIn(r"\ProvidesPackage{lanzadera_style}", sty.read_text(encoding="utf-8"))
+        content = sty.read_text(encoding="utf-8")
+        self.assertIn(r"\ProvidesPackage{lanzadera_style}", content)
+        self.assertIn(r"\DeclareStringOption[es]{idioma}", content)
+        self.assertIn(r"\newtcolorbox{lzcode}", content)
+        self.assertNotIn(r"\midrule[0.35pt]\relax", content)
 
-    def test_escape_preserves_math_and_code(self):
-        src = "Check **stress** $\\sigma_x = 10\\,\\%$ and `var_name_1` with α ≤ β."
+    def test_frontmatter_parsing_and_build(self):
+        md = (
+            "---\n"
+            "title: Retaining Wall Design\n"
+            "tema: geotecnia\n"
+            "lang: en\n"
+            "discipline: Geotechnics & Foundations\n"
+            "author: Engineering Team\n"
+            "---\n\n"
+            "# Stability\n\nCheck sliding.\n"
+        )
+        meta, body = parse_frontmatter(md)
+        self.assertEqual(meta["title"], "Retaining Wall Design")
+        self.assertEqual(meta["tema"], "geotecnia")
+        self.assertTrue(body.startswith("# Stability"))
+
+        tex = build_markdown_tex(md)
+        self.assertIn(r"\usepackage[tema=geotecnia,idioma=en]{lanzadera_style}", tex)
+        self.assertIn(r"Geotechnics \& Foundations", tex)
+        self.assertIn(r"\section{Stability}", tex)
+
+    def test_escape_preserves_math_code_and_links(self):
+        src = "Check **stress** $\\sigma_x = 10\\,\\%$ and `var_name_1` with α ≤ β at [Docs](https://example.com/a_b#top)."
         out = escape_tex_text(src)
         self.assertIn(r"\textbf{stress}", out)
         self.assertIn(r"\texttt{var\_name\_1}", out)
         self.assertIn(r"\ensuremath{\alpha}", out)
         self.assertIn(r"\ensuremath{\leq}", out)
-        self.assertNotIn(r"\,\%", out)  # Spanish babel thin-space guard before %
+        self.assertIn(r"\href{https://example.com/a\_b\#top}{Docs}", out)
+        self.assertNotIn(r"\,\%", out)
 
     def test_short_table_uses_tabularx(self):
         lines = [
@@ -44,26 +71,34 @@ class TestMdToLatex(unittest.TestCase):
         self.assertIn(r"\begin{xltabular}", tex)
         self.assertIn(r"\endhead", tex)
 
-    def test_markdown_body_blocks(self):
+    def test_callouts_images_h4_nested_lists_and_code(self):
         md = (
             "# Section One\n\n"
-            "> Callout note\n\n"
-            "- Item A\n"
-            "- Item B\n\n"
-            "1. Step 1\n"
-            "2. Step 2\n\n"
-            "$$\na^2 + b^2 = c^2\n$$\n"
+            "> [!WARNING] Shear Check\n"
+            "> Verify web crushing.\n\n"
+            "![Strut plot|0.8](figs/strut.pdf)\n\n"
+            "#### Sub-detail\n\n"
+            "- Outer\n"
+            "  - Inner A\n"
+            "  - Inner B\n\n"
+            "```python\n"
+            "x = 1 + 1\n"
+            "```\n"
         )
-        body = markdown_to_tex_body(md)
-        self.assertIn(r"\section{Section One}", body)
-        self.assertIn(r"\begin{lzcaja}", body)
-        self.assertIn(r"\begin{itemize}", body)
-        self.assertIn(r"\begin{enumerate}", body)
-        self.assertIn("a^2 + b^2 = c^2", body)
+        body = markdown_to_tex_body(md, idioma="en")
+        self.assertIn(r"\begin{lzcajanegra}[Shear Check]", body)
+        self.assertIn(r"\includegraphics[width=0.8\linewidth]{figs/strut.pdf}", body)
+        self.assertIn(r"\paragraph{Sub-detail}", body)
+        self.assertEqual(body.count(r"\begin{itemize}"), 2)
+        self.assertEqual(body.count(r"\end{itemize}"), 2)
+        self.assertIn(r"\begin{lzcode}[python]", body)
+        self.assertIn(r"\begin{verbatim}", body)
 
-    def test_build_document_rejects_invalid_theme(self):
+    def test_build_document_rejects_invalid_theme_and_lang(self):
         with self.assertRaises(ValueError):
             build_markdown_tex("# Hi", titulo="Test", tema="nonexistent")
+        with self.assertRaises(ValueError):
+            build_markdown_tex("# Hi", titulo="Test", idioma="fr")
 
     def test_default_metadata_has_valid_latex_ampersand(self):
         tex = build_markdown_tex("# Section", titulo="Demo")

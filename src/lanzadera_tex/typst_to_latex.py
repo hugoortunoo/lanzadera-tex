@@ -2,9 +2,10 @@
 """
 typst_to_latex.py — Deterministic Typst-to-LaTeX transpiler for engineering documents.
 
-Converts technical Typst chapters (math expressions, Greek symbols, fractions,
-sub/superscripts, tables with automatic ``longtable`` switching, figures, callout
-macros, headings, and nested lists) into ``lanzadera_style.sty`` LaTeX documents.
+Converts technical Typst chapters (math expressions, matrices, vectors, piecewise
+``cases``, Greek symbols, fractions, sub/superscripts, tables with automatic
+``longtable`` switching, figures, images, links, raw code blocks, callout macros,
+headings, and nested lists) into bilingual ``lanzadera_style.sty`` LaTeX documents.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ import re
 import sys
 import tempfile
 
-from .md_to_latex import VALID_THEMES, compile_tex, detect_latex_engine
+from .md_to_latex import VALID_LANGS, VALID_THEMES, compile_tex, detect_latex_engine
 
 GREEK_AND_SYMS: dict[str, str] = {
     "alpha": r"\alpha", "beta": r"\beta", "gamma": r"\gamma", "delta": r"\delta",
@@ -87,8 +88,8 @@ def find_matching(s: str, pos: int, open_ch: str, close_ch: str) -> int:
     return n - 1
 
 
-def split_top_level_args(s: str) -> list[str]:
-    """Split a comma-separated argument list at top-level nesting depth."""
+def split_top_level_args(s: str, sep: str = ",") -> list[str]:
+    """Split an argument list by ``sep`` at top-level nesting depth."""
     args, buf = [], []
     d_par = d_brk = d_brc = 0
     in_str = False
@@ -124,7 +125,7 @@ def split_top_level_args(s: str) -> list[str]:
                 d_brc += 1
             elif ch == "}":
                 d_brc -= 1
-            elif ch == "," and d_par == 0 and d_brk == 0 and d_brc == 0:
+            elif ch == sep and d_par == 0 and d_brk == 0 and d_brc == 0:
                 args.append("".join(buf).strip())
                 buf = []
                 i += 1
@@ -163,6 +164,35 @@ def replace_func_call(s: str, fname: str, repl_fn) -> str:
     return "".join(out)
 
 
+def _conv_mat(inner: str) -> str:
+    """Convert Typst ``mat(a, b; c, d)`` (with optional ``delim: "["``) to LaTeX matrix."""
+    env = "pmatrix"
+    cleaned = inner.strip()
+    m_delim = re.match(r'^delim\s*:\s*"([^"]+)"\s*,\s*', cleaned)
+    if m_delim:
+        d = m_delim.group(1)
+        env = {"[": "bmatrix", "{": "Bmatrix", "|": "vmatrix", "(": "pmatrix"}.get(d, "pmatrix")
+        cleaned = cleaned[m_delim.end():]
+    rows_raw = split_top_level_args(cleaned, sep=";")
+    latex_rows = []
+    for row in rows_raw:
+        cols = [typst_math_to_latex_inner(c) for c in split_top_level_args(row, sep=",")]
+        latex_rows.append(" & ".join(cols))
+    return rf"\begin{{{env}}} " + r" \\ ".join(latex_rows) + rf" \end{{{env}}}"
+
+
+def _conv_vec(inner: str) -> str:
+    """Convert Typst ``vec(a, b, c)`` to LaTeX column ``pmatrix``."""
+    items = [typst_math_to_latex_inner(x) for x in split_top_level_args(inner, sep=",")]
+    return r"\begin{pmatrix} " + r" \\ ".join(items) + r" \end{pmatrix}"
+
+
+def _conv_cases(inner: str) -> str:
+    """Convert Typst ``cases(a & cond1, b & cond2)`` to LaTeX ``cases``."""
+    branches = [typst_math_to_latex_inner(b) for b in split_top_level_args(inner, sep=",")]
+    return r"\begin{cases} " + r" \\ ".join(branches) + r" \end{cases}"
+
+
 def typst_math_to_latex(expr: str) -> str:
     """Transpile a Typst math expression into valid ``amsmath`` LaTeX."""
     s = expr.strip()
@@ -194,7 +224,10 @@ def typst_math_to_latex(expr: str) -> str:
             text_tokens.append(r"\mathrm{" + val_esc + "}")
         return tok
 
+    # Preserve delim:"[" before converting string literals to \text{...}
+    s = re.sub(r'delim\s*:\s*"([^"]+)"', lambda m: f"@@DELIM{m.group(1)}@@", s)
     s = re.sub(r'"([^"]*)"', _save_str, s)
+    s = re.sub(r"@@DELIM([^@]+)@@", lambda m: f'delim: "{m.group(1)}"', s)
 
     for k, v in [
         ("arrow.r.double", r"\Rightarrow "),
@@ -216,8 +249,14 @@ def typst_math_to_latex(expr: str) -> str:
         s = s.replace(k, v)
 
     for _ in range(4):
+        s = replace_func_call(s, "mat", _conv_mat)
+        s = replace_func_call(s, "vec", _conv_vec)
+        s = replace_func_call(s, "cases", _conv_cases)
         s = replace_func_call(s, "frac", _conv_frac)
         s = replace_func_call(s, "sqrt", lambda inner: r"\sqrt{" + typst_math_to_latex_inner(inner) + "}")
+        s = replace_func_call(s, "cancel", lambda inner: r"\cancel{" + typst_math_to_latex_inner(inner) + "}")
+        s = replace_func_call(s, "floor", lambda inner: r"\lfloor " + typst_math_to_latex_inner(inner) + r" \rfloor")
+        s = replace_func_call(s, "ceil", lambda inner: r"\lceil " + typst_math_to_latex_inner(inner) + r" \rceil")
         s = replace_func_call(s, "arrow", lambda inner: r"\vec{" + typst_math_to_latex_inner(inner) + "}")
         s = replace_func_call(s, "hat", lambda inner: r"\hat{" + typst_math_to_latex_inner(inner) + "}")
         s = replace_func_call(s, "bar", lambda inner: r"\bar{" + typst_math_to_latex_inner(inner) + "}")
@@ -365,7 +404,7 @@ def escape_plain_text(s: str) -> str:
 
 
 def convert_inline(text: str, in_table: bool = False) -> str:
-    """Convert Typst inline markup (*bold*, _italic_, $math$, #res[...]) to LaTeX."""
+    """Convert Typst inline markup (*bold*, _italic_, $math$, #link, #res[...]) to LaTeX."""
     math_tokens: list[str] = []
     out_raw: list[str] = []
     i = 0
@@ -388,6 +427,18 @@ def convert_inline(text: str, in_table: bool = False) -> str:
         i = end + 1
     c = "".join(out_raw)
 
+    # Convert Typst #link("url")[label]
+    link_tokens: list[str] = []
+
+    def _save_typ_link(m: re.Match[str]) -> str:
+        url = m.group(1).replace("%", r"\%").replace("#", r"\#").replace("_", r"\_")
+        lbl = escape_plain_text(m.group(2))
+        tok = f"@@LNK{len(link_tokens)}@@"
+        link_tokens.append(rf"\href{{{url}}}{{{lbl}}}")
+        return tok
+
+    c = re.sub(r'#link\(\s*"([^"]+)"\s*\)\[([^\]]+)\]', _save_typ_link, c)
+
     while "#res[" in c:
         idx = c.find("#res[")
         end = find_matching(c, idx + 4, "[", "]")
@@ -409,6 +460,8 @@ def convert_inline(text: str, in_table: bool = False) -> str:
     c = c.replace("@@NL@@", nl_rep)
     for idx, m_ltx in enumerate(math_tokens):
         c = c.replace(f"@@MBLK{idx}@@", m_ltx)
+    for idx, lnk_ltx in enumerate(link_tokens):
+        c = c.replace(f"@@LNK{idx}@@", lnk_ltx)
     return c
 
 
@@ -560,6 +613,23 @@ def _convert_fig_call(args_str: str, figs_prefix: str) -> str:
     )
 
 
+def _convert_image_call(args_str: str) -> str:
+    args = split_top_level_args(args_str)
+    if not args:
+        return ""
+    raw_path = args[0].strip().strip('"').strip("'")
+    width = "0.90"
+    for a in args[1:]:
+        m_w = re.match(r"width\s*:\s*([\d.]+)\s*%", a.strip())
+        if m_w:
+            width = f"{float(m_w.group(1)) / 100.0:.2f}"
+    return (
+        "\\begin{center}\n"
+        f"  \\includegraphics[width={width}\\linewidth]{{{raw_path}}}\n"
+        "\\end{center}"
+    )
+
+
 def _parse_stream(src: str, figs_prefix: str = "figs/") -> str:
     cleaned_lines = []
     for ln in src.splitlines():
@@ -606,6 +676,13 @@ def _parse_stream(src: str, figs_prefix: str = "figs/") -> str:
                     flush_buf()
                     end = find_matching(text, j, "(", ")")
                     out_chunks.append(_convert_fig_call(text[j + 1:end], figs_prefix))
+                    i = end + 1
+                    continue
+
+                if name == "image" and j < n and text[j] == "(":
+                    flush_buf()
+                    end = find_matching(text, j, "(", ")")
+                    out_chunks.append(_convert_image_call(text[j + 1:end]))
                     i = end + 1
                     continue
 
@@ -689,6 +766,7 @@ def _convert_prose_and_lists(raw: str) -> str:
     lines = raw.splitlines()
     out: list[str] = []
     stack: list[tuple[int, str]] = []
+    in_code = False
 
     def close_to(target_indent: int) -> None:
         while stack and stack[-1][0] >= target_indent:
@@ -702,6 +780,23 @@ def _convert_prose_and_lists(raw: str) -> str:
 
     for ln in lines:
         stripped = ln.strip()
+
+        if stripped.startswith("```"):
+            close_all()
+            if not in_code:
+                in_code = True
+                lang = stripped[3:].strip()
+                out.append(rf"\begin{{lzcode}}[{escape_plain_text(lang)}]" if lang else r"\begin{lzcode}")
+                out.append(r"\begin{verbatim}")
+            else:
+                in_code = False
+                out.append(r"\end{verbatim}")
+                out.append(r"\end{lzcode}")
+            continue
+        if in_code:
+            out.append(ln)
+            continue
+
         if not stripped:
             if not stack:
                 out.append("")
@@ -763,6 +858,9 @@ def _convert_prose_and_lists(raw: str) -> str:
         out.append(convert_inline(stripped))
 
     close_all()
+    if in_code:
+        out.append(r"\end{verbatim}")
+        out.append(r"\end{lzcode}")
     return "\n".join(out)
 
 
@@ -775,6 +873,7 @@ def build_document_tex(
     short_title: str,
     chapter_typ_paths: list[pathlib.Path],
     autor: str = "",
+    idioma: str = "es",
     figs_prefix: str = "figs/",
     emblema: str | None = None,
     mostrar_indices: bool = True,
@@ -782,6 +881,8 @@ def build_document_tex(
     """Assemble one or more ``.typ`` chapter files into a complete standalone ``.tex`` document."""
     if tema not in VALID_THEMES:
         raise ValueError(f"Unknown theme '{tema}'. Valid options: {sorted(VALID_THEMES)}")
+    if idioma not in VALID_LANGS:
+        raise ValueError(f"Unknown language '{idioma}'. Valid options: {sorted(VALID_LANGS)}")
 
     bodies = []
     for cp in chapter_typ_paths:
@@ -807,7 +908,7 @@ def build_document_tex(
 
     return (
         "\\documentclass[10pt,a4paper]{article}\n"
-        f"\\usepackage[tema={tema}]{{lanzadera_style}}\n\n"
+        f"\\usepackage[tema={tema},idioma={idioma}]{{lanzadera_style}}\n\n"
         f"{emblema_line}"
         "\\begin{document}\n"
         f"{toc_block}\n"
@@ -820,6 +921,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Transpile Typst chapters to Lanzadera-Schuller LaTeX/PDF.")
     ap.add_argument("inputs", nargs="+", help="One or more input .typ files")
     ap.add_argument("--tema", default="neutro", choices=sorted(VALID_THEMES), help="Discipline color accent")
+    ap.add_argument("--idioma", "--lang", dest="idioma", default="es", choices=sorted(VALID_LANGS), help="Document language (es|en)")
     ap.add_argument("--titulo", default="Technical Notes", help="Cover page title")
     ap.add_argument("--subtitulo", default=r"Transpiled from Typst to Lanzadera--Schuller 10\,pt")
     ap.add_argument("--disciplina", default=r"Engineering \& Applied Sciences")
@@ -848,6 +950,7 @@ def main() -> None:
         short_title=short_title,
         chapter_typ_paths=paths,
         autor=args.autor,
+        idioma=args.idioma,
         figs_prefix=args.figs_prefix,
         emblema=args.emblema,
         mostrar_indices=not args.sin_indices,

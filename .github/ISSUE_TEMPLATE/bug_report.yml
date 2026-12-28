@@ -1,0 +1,35 @@
+name: Bug Report
+description: Report a transpilation, LaTeX compilation, or linter issue
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the bug and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproducible snippet (.md / .typ / .tex)
+      render: markdown
+    validations:
+      required: true
+  - type: dropdown
+    id: engine
+    attributes:
+      label: LaTeX Engine
+      options:
+        - Tectonic
+        - pdfLaTeX
+        - XeLaTeX
+        - LuaLaTeX
+        - None (--tex-only / lz-check)
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: OS & Python version
+      placeholder: "e.g., Windows 11 / Ubuntu 24.04, Python 3.12"

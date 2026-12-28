@@ -2,9 +2,11 @@
 """
 md_to_latex.py — Deterministic Markdown-to-LaTeX/PDF publishing compiler.
 
-Converts technical Markdown documents (headings, inline/display math, Unicode Greek
-and math operators, tables with automatic xltabular pagination, blockquotes, lists,
-and code blocks) to LaTeX and PDF using ``lanzadera_style.sty``.
+Supports YAML frontmatter, headings (H1-H4), inline/display math, Unicode Greek
+and math operators, hyperlinks, figure images with optional width hints,
+GitHub-style engineering callout alerts (> [!NOTE], > [!WARNING], ...),
+nested lists, automatic tabularx/xltabular pagination, and bilingual (es/en)
+``lanzadera_style.sty`` compilation via Tectonic / pdfLaTeX / XeLaTeX / LuaLaTeX.
 """
 
 from __future__ import annotations
@@ -23,6 +25,25 @@ VALID_THEMES = {
     "hormigon", "geotecnia", "hidraulica", "puertos", "ambiental",
     "acero", "transporte", "urbanismo", "proyectos", "fisica",
     "humanidades", "ciruela", "neutro",
+}
+
+VALID_LANGS = {"es", "en"}
+
+CALLOUT_LABELS: dict[str, dict[str, tuple[str, str]]] = {
+    "es": {
+        "NOTE": ("lzcaja", "Nota"),
+        "TIP": ("lzcaja", "Recomendación"),
+        "IMPORTANT": ("lzcaja", "Importante"),
+        "WARNING": ("lzcajanegra", "Advertencia"),
+        "CAUTION": ("lzcajanegra", "Precaución"),
+    },
+    "en": {
+        "NOTE": ("lzcaja", "Note"),
+        "TIP": ("lzcaja", "Tip"),
+        "IMPORTANT": ("lzcaja", "Important"),
+        "WARNING": ("lzcajanegra", "Warning"),
+        "CAUTION": ("lzcajanegra", "Caution"),
+    },
 }
 
 
@@ -68,13 +89,45 @@ SIGNOS |= {c: rf"\ensuremath{{_{{{n}}}}}" for c, n in zip("₀₁₂₃₄₅₆
 SIGNOS |= {c: rf"\ensuremath{{^{{{n}}}}}" for c, n in zip("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻ⁿ", "0123456789+-n")}
 
 
+def parse_frontmatter(md_text: str) -> tuple[dict[str, str], str]:
+    """Parse optional simple ``key: value`` YAML frontmatter delimited by ``---`` lines."""
+    lines = md_text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return {}, md_text
+    end_idx = None
+    for idx in range(1, min(len(lines), 60)):
+        if lines[idx].strip() == "---":
+            end_idx = idx
+            break
+    if end_idx is None:
+        return {}, md_text
+
+    meta: dict[str, str] = {}
+    for ln in lines[1:end_idx]:
+        st = ln.strip()
+        if not st or st.startswith("#") or ":" not in st:
+            continue
+        key, val = st.split(":", 1)
+        key = key.strip().lower()
+        val = val.strip()
+        if len(val) >= 2 and val[0] == val[-1] and val[0] in {"'", '"'}:
+            val = val[1:-1]
+        meta[key] = val
+    body = "\n".join(lines[end_idx + 1:]).lstrip("\n")
+    return meta, body
+
+
+def _escape_url(url: str) -> str:
+    return url.replace("%", r"\%").replace("#", r"\#").replace("_", r"\_")
+
+
 def escape_tex_text(s: str) -> str:
-    """Escape plain text for LaTeX while preserving math/code spans and Unicode symbols."""
+    """Escape plain text for LaTeX while preserving math, code, links, and Unicode symbols."""
     return "".join(SIGNOS.get(c, c) for c in _escapar(s))
 
 
 def _escapar(s: str) -> str:
-    """Escape plain text while protecting inline math ($...$), display math ($$...$$), and code (`...`)."""
+    """Escape plain text while protecting math ($...$, $$...$$), code (`...`), and Markdown links."""
     aparte: list[str] = []
 
     def apartar(m: re.Match[str]) -> str:
@@ -100,6 +153,21 @@ def _escapar(s: str) -> str:
         return f"\x00{len(aparte) - 1}\x00"
 
     t = re.sub(r"\$\$[\s\S]*?\$\$|\$[^$\n]+?\$|`[^`\n]+?`", apartar, s)
+
+    # Protect Markdown hyperlinks [label](url) before escaping special characters.
+    def _save_link(m: re.Match[str]) -> str:
+        label_raw, url_raw = m.group(1), m.group(2).strip()
+        label_tex = _escape_plain_segment(label_raw, aparte)
+        url_tex = _escape_url(url_raw)
+        aparte.append(rf"\href{{{url_tex}}}{{{label_tex}}}")
+        return f"\x00{len(aparte) - 1}\x00"
+
+    t = re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", _save_link, t)
+    t = _escape_plain_segment(t, aparte)
+    return re.sub("\x00(\\d+)\x00", lambda m: aparte[int(m[1])], t)
+
+
+def _escape_plain_segment(t: str, aparte: list[str]) -> str:
     t = re.sub(r"\*\*(?!\s)((?:(?!\*\*)[^\n])+?)\*\*", r"@@BOLD@@\1@@ENDBOLD@@", t)
     t = re.sub(r"(?<!\*)\*(?!\s)([^\n*]+?)\*(?!\*)", r"@@ITAL@@\1@@ENDITAL@@", t)
     for ch, rep in [
@@ -149,23 +217,64 @@ def md_table_to_latex(lines: list[str]) -> str:
     return "\n".join(out)
 
 
-def markdown_to_tex_body(md_text: str) -> str:
+def _format_blockquote(q_lines: list[str], idioma: str = "es") -> str:
+    """Render a blockquote or GitHub-style alert (> [!NOTE], > [!WARNING], ...)."""
+    if not q_lines:
+        return ""
+    first = q_lines[0].strip()
+    m_alert = re.match(r"^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*(.*)$", first, re.IGNORECASE)
+    if m_alert:
+        kind = m_alert.group(1).upper()
+        custom_title = m_alert.group(2).strip()
+        env, default_title = CALLOUT_LABELS.get(idioma, CALLOUT_LABELS["es"])[kind]
+        title = escape_tex_text(custom_title or default_title)
+        body_lines = q_lines[1:]
+        body = escape_tex_text(" ".join(ln for ln in body_lines if ln))
+        return f"\\begin{{{env}}}[{title}]\n{body}\n\\end{{{env}}}"
+    return "\\begin{lzcaja}\n" + escape_tex_text(" ".join(q_lines)) + "\n\\end{lzcaja}"
+
+
+def _format_image(caption_raw: str, img_path: str) -> str:
+    """Convert ``![Caption](path)`` or ``![Caption|0.8](path)`` into a LaTeX figure."""
+    width = "0.94"
+    caption = caption_raw.strip()
+    if "|" in caption:
+        parts = caption.rsplit("|", 1)
+        try:
+            val = float(parts[1].strip())
+            if 0.1 <= val <= 1.0:
+                width = f"{val:g}"
+                caption = parts[0].strip()
+        except ValueError:
+            pass
+    cap_tex = escape_tex_text(caption) if caption else ""
+    cap_line = f"  \\caption{{{cap_tex}}}\n" if cap_tex else ""
+    return (
+        "\\begin{figure}[htbp]\n"
+        "  \\centering\n"
+        f"  \\includegraphics[width={width}\\linewidth]{{{img_path.strip()}}}\n"
+        f"{cap_line}"
+        "\\end{figure}"
+    )
+
+
+def markdown_to_tex_body(md_text: str, idioma: str = "es") -> str:
     """Convert a Markdown document body into LaTeX markup compatible with ``lanzadera_style``."""
     lines = md_text.splitlines()
     out: list[str] = []
     i = 0
-    in_itemize = False
-    in_enum = False
+    list_stack: list[tuple[int, str]] = []
     in_code = False
 
+    def close_to(target_indent: int) -> None:
+        while list_stack and list_stack[-1][0] >= target_indent:
+            _, ltype = list_stack.pop()
+            out.append(rf"\end{{{ltype}}}")
+
     def close_lists() -> None:
-        nonlocal in_itemize, in_enum
-        if in_itemize:
-            out.append(r"\end{itemize}")
-            in_itemize = False
-        if in_enum:
-            out.append(r"\end{enumerate}")
-            in_enum = False
+        while list_stack:
+            _, ltype = list_stack.pop()
+            out.append(rf"\end{{{ltype}}}")
 
     while i < len(lines):
         ln = lines[i]
@@ -175,10 +284,17 @@ def markdown_to_tex_body(md_text: str) -> str:
             close_lists()
             if not in_code:
                 in_code = True
-                out.append(r"\begin{verbatim}")
+                lang_tag = stripped[3:].strip()
+                if lang_tag:
+                    out.append(rf"\begin{{lzcode}}[{escape_tex_text(lang_tag)}]")
+                    out.append(r"\begin{verbatim}")
+                else:
+                    out.append(r"\begin{lzcode}")
+                    out.append(r"\begin{verbatim}")
             else:
                 in_code = False
                 out.append(r"\end{verbatim}")
+                out.append(r"\end{lzcode}")
             i += 1
             continue
         if in_code:
@@ -194,6 +310,14 @@ def markdown_to_tex_body(md_text: str) -> str:
                 i = fin + 1
                 continue
 
+        # Standalone Markdown image: ![Caption](path/to/fig.pdf)
+        m_img = re.fullmatch(r"!\[([^\]]*)\]\(([^)]+)\)", stripped)
+        if m_img:
+            close_lists()
+            out.append(_format_image(m_img.group(1), m_img.group(2)))
+            i += 1
+            continue
+
         if stripped.startswith("|") and stripped.endswith("|") and i + 1 < len(lines) and "|" in lines[i + 1]:
             close_lists()
             tbl = []
@@ -203,13 +327,13 @@ def markdown_to_tex_body(md_text: str) -> str:
             out.append(md_table_to_latex(tbl))
             continue
 
-        m_h = re.match(r"^(#{1,3})\s+(.*)$", stripped)
+        m_h = re.match(r"^(#{1,4})\s+(.*)$", stripped)
         if m_h:
             close_lists()
             lvl = len(m_h.group(1))
             raw_h = m_h.group(2).strip()
             title = escape_tex_text(raw_h)
-            cmd = {1: "section", 2: "subsection", 3: "subsubsection"}[lvl]
+            cmd = {1: "section", 2: "subsection", 3: "subsubsection", 4: "paragraph"}[lvl]
             out.append(rf"\{cmd}{{{title}}}")
             if lvl == 1:
                 short_h = re.sub(r"[`*$]", "", raw_h).strip()
@@ -225,9 +349,7 @@ def markdown_to_tex_body(md_text: str) -> str:
             while i < len(lines) and lines[i].strip().startswith(">"):
                 q_lines.append(lines[i].strip().lstrip(">").strip())
                 i += 1
-            out.append(r"\begin{lzcaja}")
-            out.append(escape_tex_text(" ".join(q_lines)))
-            out.append(r"\end{lzcaja}")
+            out.append(_format_blockquote(q_lines, idioma=idioma))
             continue
 
         if re.fullmatch(r"-{3,}|\*{3,}|_{3,}", stripped):
@@ -236,27 +358,41 @@ def markdown_to_tex_body(md_text: str) -> str:
             i += 1
             continue
 
-        m_ul = re.match(r"^[-*]\s+(.*)$", stripped)
-        if m_ul:
-            if in_enum:
-                out.append(r"\end{enumerate}")
-                in_enum = False
-            if not in_itemize:
-                out.append(r"\begin{itemize}")
-                in_itemize = True
-            out.append(r"  \item " + escape_tex_text(m_ul.group(1)))
-            i += 1
-            continue
+        m_ul = re.match(r"^(\s*)[-*]\s+(.*)$", ln)
+        m_ol = re.match(r"^(\s*)(\d+)\.\s+(.*)$", ln)
+        if m_ul or m_ol:
+            if m_ul:
+                indent = len(m_ul.group(1).replace("\t", "  "))
+                ltype = "itemize"
+                content = escape_tex_text(m_ul.group(2))
+                start_num = 1
+            else:
+                assert m_ol is not None
+                indent = len(m_ol.group(1).replace("\t", "  "))
+                ltype = "enumerate"
+                start_num = int(m_ol.group(2))
+                content = escape_tex_text(m_ol.group(3))
 
-        m_ol = re.match(r"^(\d+)\.\s+(.*)$", stripped)
-        if m_ol:
-            if in_itemize:
-                out.append(r"\end{itemize}")
-                in_itemize = False
-            if not in_enum:
-                out.append(rf"\begin{{enumerate}}\setcounter{{enumi}}{{{int(m_ol.group(1)) - 1}}}")
-                in_enum = True
-            out.append(r"  \item " + escape_tex_text(m_ol.group(2)))
+            if not list_stack or indent > list_stack[-1][0]:
+                list_stack.append((indent, ltype))
+                if ltype == "enumerate" and start_num != 1:
+                    out.append(rf"\begin{{enumerate}}\setcounter{{enumi}}{{{start_num - 1}}}")
+                else:
+                    out.append(rf"\begin{{{ltype}}}")
+            elif indent < list_stack[-1][0]:
+                close_to(indent + 1)
+                if not list_stack or list_stack[-1][1] != ltype:
+                    if list_stack and list_stack[-1][0] == indent:
+                        _, old_t = list_stack.pop()
+                        out.append(rf"\end{{{old_t}}}")
+                    list_stack.append((indent, ltype))
+                    out.append(rf"\begin{{{ltype}}}")
+            elif list_stack[-1][1] != ltype:
+                _, old_t = list_stack.pop()
+                out.append(rf"\end{{{old_t}}}")
+                list_stack.append((indent, ltype))
+                out.append(rf"\begin{{{ltype}}}")
+            out.append(r"  \item " + content)
             i += 1
             continue
 
@@ -273,35 +409,74 @@ def markdown_to_tex_body(md_text: str) -> str:
     close_lists()
     if in_code:
         out.append(r"\end{verbatim}")
+        out.append(r"\end{lzcode}")
     return "\n".join(out)
 
 
 def build_markdown_tex(
     md_text: str,
-    titulo: str,
-    tema: str = "neutro",
-    subtitulo: str = r"Technical document compiled with Lanzadera--Schuller 10\,pt",
-    disciplina: str = r"Engineering \& Applied Sciences",
-    autor: str = "",
-    referencia: str = "Automated LaTeX Build",
-    sin_portada: bool = False,
+    titulo: str | None = None,
+    tema: str | None = None,
+    subtitulo: str | None = None,
+    disciplina: str | None = None,
+    autor: str | None = None,
+    referencia: str | None = None,
+    idioma: str | None = None,
+    sin_portada: bool | None = None,
 ) -> str:
-    """Wrap a Markdown document into a complete standalone ``.tex`` source string."""
-    if tema not in VALID_THEMES:
-        raise ValueError(f"Unknown theme '{tema}'. Valid options: {sorted(VALID_THEMES)}")
+    """Wrap a Markdown document (with optional YAML frontmatter) into a complete ``.tex`` source."""
+    meta, clean_md = parse_frontmatter(md_text)
 
-    body = markdown_to_tex_body(md_text)
-    short_t = titulo if len(titulo) <= 42 else (titulo[:39].rsplit(" ", 1)[0] + "...")
-    portada_block = "" if sin_portada else (
+    eff_tema = tema or meta.get("tema") or meta.get("theme") or "neutro"
+    eff_idioma = (idioma or meta.get("idioma") or meta.get("lang") or "es").lower()
+    if eff_tema not in VALID_THEMES:
+        raise ValueError(f"Unknown theme '{eff_tema}'. Valid options: {sorted(VALID_THEMES)}")
+    if eff_idioma not in VALID_LANGS:
+        raise ValueError(f"Unknown language '{eff_idioma}'. Valid options: {sorted(VALID_LANGS)}")
+
+    eff_titulo = titulo or meta.get("titulo") or meta.get("title") or "Technical Document"
+    eff_sub = (
+        subtitulo
+        or meta.get("subtitulo")
+        or meta.get("subtitle")
+        or r"Technical document compiled with Lanzadera--Schuller 10\,pt"
+    )
+    eff_disc = (
+        disciplina
+        or meta.get("disciplina")
+        or meta.get("discipline")
+        or r"Engineering \& Applied Sciences"
+    )
+    eff_autor = autor if autor is not None else (meta.get("autor") or meta.get("author") or "")
+    eff_ref = (
+        referencia
+        or meta.get("referencia")
+        or meta.get("reference")
+        or "Automated LaTeX Build"
+    )
+    if sin_portada is None:
+        fm_cover = (meta.get("portada") or meta.get("cover") or "true").lower()
+        eff_sin_portada = fm_cover in {"false", "0", "no"}
+    else:
+        eff_sin_portada = sin_portada
+
+    # Escape raw & in frontmatter strings unless already escaped as \&
+    def _safe_meta(val: str) -> str:
+        return re.sub(r"(?<!\\)&", r"\\&", val)
+
+    body = markdown_to_tex_body(clean_md, idioma=eff_idioma)
+    short_t = eff_titulo if len(eff_titulo) <= 42 else (eff_titulo[:39].rsplit(" ", 1)[0] + "...")
+    portada_block = "" if eff_sin_portada else (
         "\\pagenumbering{roman}\n"
-        f"\\hacerportada{{{escape_tex_text(titulo)}}}{{{subtitulo}}}{{{disciplina}}}{{{autor or '—'}}}{{{referencia}}}\n"
+        f"\\hacerportada{{{escape_tex_text(eff_titulo)}}}{{{_safe_meta(eff_sub)}}}{{{_safe_meta(eff_disc)}}}{{{_safe_meta(eff_autor or '—')}}}{{{_safe_meta(eff_ref)}}}\n"
         f"\\setshorttitle{{{escape_tex_text(short_t)}}}\n"
         "\\tableofcontents\n\\newpage\n\\pagenumbering{arabic}\n"
     )
 
     return (
         "\\documentclass[10pt,a4paper]{article}\n"
-        f"\\usepackage[tema={tema}]{{lanzadera_style}}\n\\usepackage{{xltabular,float}}\n\n"
+        f"\\usepackage[tema={eff_tema},idioma={eff_idioma}]{{lanzadera_style}}\n"
+        "\\usepackage{xltabular,float}\n\n"
         "\\begin{document}\n"
         f"{portada_block}\n"
         f"{body}\n"
@@ -322,9 +497,9 @@ def compile_tex(tex_path: Path, out_pdf: Path, engine: str, asset_dir: Path | No
             dst = work_dir / item.name
             if dst.exists():
                 continue
-            if item.is_dir():
+            if item.is_dir() and item.name not in {".git", "__pycache__", ".venv"}:
                 shutil.copytree(item, dst)
-            elif item.suffix.lower() in {".pdf", ".png", ".jpg", ".jpeg", ".eps", ".svg"}:
+            elif item.is_file() and item.suffix.lower() in {".pdf", ".png", ".jpg", ".jpeg", ".eps", ".svg"}:
                 shutil.copy2(item, dst)
 
     if Path(engine).stem.lower() == "tectonic":
@@ -352,13 +527,14 @@ def compile_tex(tex_path: Path, out_pdf: Path, engine: str, asset_dir: Path | No
 def main() -> None:
     ap = argparse.ArgumentParser(description="Compile Markdown to LaTeX/PDF with lanzadera_style.")
     ap.add_argument("input_md", help="Input Markdown file path")
-    ap.add_argument("--tema", default="neutro", choices=sorted(VALID_THEMES), help="Discipline color accent")
-    ap.add_argument("--titulo", default=None, help="Cover page title")
-    ap.add_argument("--subtitulo", default=r"Technical document compiled with Lanzadera--Schuller 10\,pt")
-    ap.add_argument("--disciplina", default=r"Engineering \& Applied Sciences")
-    ap.add_argument("--autor", default="")
-    ap.add_argument("--referencia", default="Automated LaTeX Build")
-    ap.add_argument("--sin-portada", action="store_true", help="Omit cover page and table of contents")
+    ap.add_argument("--tema", default=None, choices=sorted(VALID_THEMES), help="Discipline color accent")
+    ap.add_argument("--idioma", "--lang", dest="idioma", default=None, choices=sorted(VALID_LANGS), help="Document language (es|en)")
+    ap.add_argument("--titulo", default=None, help="Cover page title (overrides frontmatter)")
+    ap.add_argument("--subtitulo", default=None, help="Cover page subtitle")
+    ap.add_argument("--disciplina", default=None, help="Cover page discipline label")
+    ap.add_argument("--autor", default=None, help="Cover page author")
+    ap.add_argument("--referencia", default=None, help="Cover page reference")
+    ap.add_argument("--sin-portada", action="store_true", default=None, help="Omit cover page and table of contents")
     ap.add_argument("--out", default=None, help="Output PDF (or .tex with --tex-only) path")
     ap.add_argument("--save-tex", default=None, help="Also save the generated .tex source to this path")
     ap.add_argument("--tex-only", action="store_true", help="Emit .tex without invoking a LaTeX engine")
@@ -369,15 +545,17 @@ def main() -> None:
         sys.exit(f"ERROR: File not found: {in_path}")
 
     md_text = in_path.read_text(encoding="utf-8")
-    titulo = args.titulo or in_path.stem.replace("_", " ")
+    meta, _ = parse_frontmatter(md_text)
+    fallback_title = meta.get("titulo") or meta.get("title") or in_path.stem.replace("_", " ")
     tex_doc = build_markdown_tex(
         md_text=md_text,
-        titulo=titulo,
+        titulo=args.titulo or fallback_title,
         tema=args.tema,
         subtitulo=args.subtitulo,
         disciplina=args.disciplina,
         autor=args.autor,
         referencia=args.referencia,
+        idioma=args.idioma,
         sin_portada=args.sin_portada,
     )
 

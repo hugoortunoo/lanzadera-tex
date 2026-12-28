@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lanzadera-tex"
-version = "1.0.0"
-description = "Deterministic Markdown/Typst-to-LaTeX PDF publishing engine, 10pt Latin Modern engineering stylesheet, and CAD-grayscale Matplotlib theme."
+version = "1.1.0"
+description = "Deterministic Markdown/Typst-to-LaTeX PDF publishing engine, bilingual 10pt Latin Modern engineering stylesheet, QA preflight linter, and CAD-grayscale Matplotlib theme."
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"
@@ -17,6 +17,7 @@ keywords = [
     "typst",
     "markdown",
     "pdf",
+    "linter",
     "engineering",
     "civil-engineering",
     "matplotlib",
@@ -46,6 +47,8 @@ figures = [
 ]
 dev = [
     "pytest>=8.0",
+    "ruff>=0.6",
+    "build>=1.2",
     "matplotlib>=3.7",
     "numpy>=1.24",
     "pillow>=10.0",
@@ -60,6 +63,7 @@ Changelog = "https://github.com/hugoortunoo/lanzadera-tex/blob/main/CHANGELOG.md
 [project.scripts]
 lz-md2pdf = "lanzadera_tex.md_to_latex:main"
 lz-typ2tex = "lanzadera_tex.typst_to_latex:main"
+lz-check = "lanzadera_tex.qa_check:main"
 lz-figdemo = "lanzadera_tex.fig_style:main"
 
 [tool.setuptools]
@@ -70,3 +74,11 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 lanzadera_tex = ["styles/*.sty"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E501"]

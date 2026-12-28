@@ -4,7 +4,8 @@ fig_style.py — Technical CAD-grayscale Matplotlib theme ("Lanzadera-Schuller 1
 
 Uses Computer Modern typography, print-safe technical grayscale tones
 (#111111 / #4D4D4D / #8A8A8A / #EEEEEE), a single desaturated discipline accent,
-and line-style differentiation so every plot remains 100% legible in B&W print.
+line-style differentiation, engineering callout/band helpers, and SI axis formatters
+so every plot remains 100% legible in B&W print.
 """
 
 from __future__ import annotations
@@ -92,6 +93,66 @@ def apply_lanzadera_style(tema: str = "neutro", dpi: int = 300) -> dict[str, str
     return c
 
 
+def apply_si_axis_formatter(ax: Any, axis: str = "both", decimals: int = 2, comma_decimal: bool = False) -> None:
+    """Format tick labels cleanly using fixed decimal precision (dot or SI Spanish comma)."""
+    from matplotlib.ticker import FuncFormatter
+
+    def _fmt(val: float, _pos: int) -> str:
+        text = f"{val:.{decimals}f}"
+        if "." in text:
+            text = text.rstrip("0").rstrip(".")
+        if text == "-0":
+            text = "0"
+        return text.replace(".", ",") if comma_decimal else text
+
+    formatter = FuncFormatter(_fmt)
+    if axis in {"x", "both"}:
+        ax.xaxis.set_major_formatter(formatter)
+    if axis in {"y", "both"}:
+        ax.yaxis.set_major_formatter(formatter)
+
+
+def annotate_extremum(
+    ax: Any,
+    x: float,
+    y: float,
+    label: str,
+    offset: tuple[float, float] = (14.0, 14.0),
+    tema: str = "neutro",
+) -> None:
+    """Add a high-contrast engineering callout marker and arrow to a key design point."""
+    c = get_theme(tema)
+    ax.scatter([x], [y], color=c["ink"], s=24, zorder=5)
+    ax.annotate(
+        label,
+        xy=(x, y),
+        xytext=offset,
+        textcoords="offset points",
+        fontsize=8.0,
+        color=c["ink"],
+        bbox={"boxstyle": "square,pad=0.22", "facecolor": "white", "edgecolor": c["ink"], "linewidth": 0.65},
+        arrowprops={"arrowstyle": "->", "color": c["ink"], "lw": 0.8},
+        zorder=6,
+    )
+
+
+def add_reference_band(
+    ax: Any,
+    low: float,
+    high: float,
+    label: str | None = None,
+    orientation: str = "horizontal",
+    tema: str = "neutro",
+) -> None:
+    """Shade an admissible/normative band cleanly with B&W-safe tinting."""
+    c = get_theme(tema)
+    kwargs = {"color": c["fill"], "alpha": 0.7, "zorder": 1, "label": label}
+    if orientation == "vertical":
+        ax.axvspan(low, high, **kwargs)
+    else:
+        ax.axhspan(low, high, **kwargs)
+
+
 def apply_to_cad_module(cad_mod: Any, tema: str = "neutro", dpi: int = 300) -> dict[str, str]:
     """Retheme a CAD figure module to technical grayscale + single accent."""
     c = apply_lanzadera_style(tema, dpi=dpi)
@@ -173,7 +234,7 @@ def generate_demo_figure(out_base: str | os.PathLike[str], tema: str = "hormigon
     x = np.linspace(0, 0.015, 200)
     nu = 1.0 / (1.0 + 110.0 * x)
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.2, 2.7))
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(7.4, 2.8))
     ax1.plot(x * 1000, nu, color=c["ink"], lw=1.6, ls="-", label=r"MCFT: $\nu = (1+110\varepsilon_{c1})^{-1}$")
     ax1.axhline(0.40, color=c["accent"], lw=1.2, ls="--", label=r"Simplified $\nu = 0.40$")
     ax1.fill_between(x * 1000, 0.40, nu, where=(nu >= 0.40), color=c["fill"], alpha=0.8)
@@ -185,12 +246,15 @@ def generate_demo_figure(out_base: str | os.PathLike[str], tema: str = "hormigon
     theta = np.linspace(20, 70, 200)
     rad = np.deg2rad(theta)
     factor = np.tan(rad) + 1.0 / np.tan(rad)
+    add_reference_band(ax2, 21.8, 45.0, label="EC2 strut range", orientation="vertical", tema=tema)
     ax2.plot(theta, factor, color=c["ink"], lw=1.6, ls="-", label=r"$\sigma_{c2}/|\tau| = \tan\theta + \cot\theta$")
-    ax2.axvline(45, color=c["dark"], lw=1.0, ls="-.", label=r"Optimum $\theta = 45^\circ$")
+    annotate_extremum(ax2, 45.0, 2.0, r"Min $(45^\circ,\; 2.0)$", offset=(8.0, 18.0), tema=tema)
     ax2.set_xlabel(r"Strut angle $\theta\;(^\circ)$")
     ax2.set_ylabel(r"$\sigma_{c2}/|\tau|$")
     ax2.set_title("(b) Compression strut demand")
     ax2.legend(frameon=True, edgecolor=c["ink"], framealpha=1.0)
+    apply_si_axis_formatter(ax1, axis="y", decimals=2)
+    apply_si_axis_formatter(ax2, axis="y", decimals=1)
     fig.tight_layout()
     return save_vector_fig(fig, out_base, also_png=True, dpi=dpi)
 

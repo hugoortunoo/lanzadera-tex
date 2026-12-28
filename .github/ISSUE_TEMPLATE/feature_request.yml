@@ -1,0 +1,17 @@
+name: Feature Request
+description: Propose a new Markdown/Typst construct, engineering theme, or QA rule
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Engineering / publishing problem
+      description: Explain the technical workflow this feature would improve.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed syntax or behavior
+    validations:
+      required: true
